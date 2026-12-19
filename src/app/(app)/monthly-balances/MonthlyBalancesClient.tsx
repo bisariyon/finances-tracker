@@ -10,20 +10,45 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { AccountTypeIcon } from '@/components/ui/account-icon';
 import { FancySelect } from '@/components/ui/select';
 
-type StatementsData = Awaited<ReturnType<typeof getMonthlyAccountStatements>>;
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  setStatementsPeriod,
+  type StatementsData,
+} from '@/store/financeSlice';
+
 type AccountStatement = StatementsData['timelineAccounts'][number];
 
-export default function MonthlyBalancesClient({
-  initialData,
-}: {
-  initialData: StatementsData;
-}) {
-  const [data, setData] = useState<StatementsData>(initialData);
+export default function MonthlyBalancesClient() {
+  const dispatch = useAppDispatch();
+  const statementsByPeriod = useAppSelector((s) => s.finance.statementsByPeriod);
+  const defaultStatementKey = useAppSelector((s) => s.finance.defaultStatementKey);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'by-month' | 'by-account'>('by-month');
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    initialData.timelineAccounts[0]?._id ?? '',
-  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+
+  const resolvedKey = activeKey ?? defaultStatementKey ?? '';
+  const data = resolvedKey ? statementsByPeriod[resolvedKey] : undefined;
+
+  if (!data) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <Skeleton className="h-7 w-48" />
+            <Skeleton className="h-4 w-72 mt-1.5" />
+          </div>
+          <Skeleton className="h-9 w-56 rounded-full" />
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-24 rounded-2xl" />
+          ))}
+        </div>
+        <Skeleton className="h-72 rounded-2xl" />
+      </div>
+    );
+  }
 
   const isAtMinMonth = data.year === data.minYear && data.month === data.minMonth;
   const isAtOrAfterCurrentMonth =
@@ -38,16 +63,23 @@ export default function MonthlyBalancesClient({
   }
 
   async function loadPeriod(targetYear: number, targetMonth: number) {
+    if (!data) return;
     if (
       targetYear < data.minYear ||
       (targetYear === data.minYear && targetMonth < data.minMonth)
     ) {
       return;
     }
+    const key = `${targetYear}-${targetMonth}`;
+    if (statementsByPeriod[key]) {
+      setActiveKey(key);
+      return;
+    }
     setLoading(true);
     try {
       const nextData = await getMonthlyAccountStatements(targetYear, targetMonth);
-      setData(nextData);
+      dispatch(setStatementsPeriod({ key, data: nextData }));
+      setActiveKey(key);
       if (
         nextData.timelineAccounts.length > 0 &&
         !nextData.timelineAccounts.some((a) => a._id === selectedAccountId)
@@ -60,6 +92,7 @@ export default function MonthlyBalancesClient({
   }
 
   function stepMonth(dir: 'prev' | 'next') {
+    if (!data) return;
     let m = data.month + (dir === 'next' ? 1 : -1);
     let y = data.year;
     if (m > 12) {

@@ -40,6 +40,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { FancySelect } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  markTransactionsMutated,
+  setTransactionsDefault,
+  syncDirtyFinanceData,
+  type TransactionRecord,
+} from '@/store/financeSlice';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type AccountRef = { _id: string; name: string };
@@ -59,19 +66,10 @@ type TransactionRow = {
   merchantName?: string;
   notes?: string;
   tags?: string[];
-  accountId?: AccountRef;
-  toAccountId?: AccountRef | string;
-  categoryId?: CategoryRef;
-  merchantId?: MerchantRef | string;
-};
-
-type Props = {
-  initialTransactions: TransactionRow[];
-  initialTotal: number;
-  accounts: AccountRef[];
-  categories: CategoryRef[];
-  merchants: MerchantRef[];
-  defaultAccountId?: string;
+  accountId?: AccountRef | null;
+  toAccountId?: AccountRef | string | null;
+  categoryId?: CategoryRef | null;
+  merchantId?: MerchantRef | string | null;
 };
 
 function TxCircleIcon({ type }: { type: string }) {
@@ -123,16 +121,19 @@ function getDayGroupLabel(dateStr: string): string {
   });
 }
 
-export default function TransactionsClient({
-  initialTransactions,
-  initialTotal,
-  accounts,
-  categories,
-  merchants,
-  defaultAccountId,
-}: Props) {
-  const [transactions, setTransactions] = useState<TransactionRow[]>(initialTransactions);
-  const [total, setTotal] = useState(initialTotal);
+export default function TransactionsClient() {
+  const dispatch = useAppDispatch();
+  const accounts = (useAppSelector((s) => s.finance.accounts) ?? []) as AccountRef[];
+  const categories = (useAppSelector((s) => s.finance.categories) ?? []) as CategoryRef[];
+  const merchants = (useAppSelector((s) => s.finance.merchants) ?? []) as MerchantRef[];
+  const transactionsDefault = useAppSelector((s) => s.finance.transactionsDefault);
+  const reduxAccounts = useAppSelector((s) => s.finance.accounts);
+  const defaultAccountId =
+    (reduxAccounts?.find((a) => a.isDefault === true)?._id ?? accounts[0]?._id ?? '');
+
+  const [filteredRows, setFilteredRows] = useState<TransactionRow[]>([]);
+  const [filteredTotal, setFilteredTotal] = useState(0);
+  const [usingFiltered, setUsingFiltered] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
@@ -153,6 +154,14 @@ export default function TransactionsClient({
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
   const limit = 30;
+  const transactions = useMemo<TransactionRow[]>(
+    () =>
+      usingFiltered
+        ? filteredRows
+        : ((transactionsDefault?.transactions as TransactionRow[] | undefined) ?? []),
+    [usingFiltered, filteredRows, transactionsDefault],
+  );
+  const total = usingFiltered ? filteredTotal : (transactionsDefault?.total ?? 0);
   const totalPages = Math.ceil(total / limit);
 
   const {
@@ -199,6 +208,7 @@ export default function TransactionsClient({
     fCat: string,
     fDate: string,
   ) {
+    const isDefaultQuery = p === 1 && !s && !fType && !fAcc && !fCat && !fDate;
     setIsLoading(true);
     try {
       const dayRange = getLocalDayRange(fDate);
@@ -212,8 +222,19 @@ export default function TransactionsClient({
         date: fDate || undefined,
         ...dayRange,
       });
-      setTransactions(res.transactions as TransactionRow[]);
-      setTotal(res.total);
+      if (isDefaultQuery) {
+        dispatch(
+          setTransactionsDefault({
+            transactions: res.transactions as TransactionRecord[],
+            total: res.total,
+          }),
+        );
+        setUsingFiltered(false);
+      } else {
+        setFilteredRows(res.transactions as TransactionRow[]);
+        setFilteredTotal(res.total);
+        setUsingFiltered(true);
+      }
       setPage(p);
     } finally {
       setIsLoading(false);
@@ -380,7 +401,13 @@ export default function TransactionsClient({
           toast.success('Transaction added!');
         }
         setOpen(false);
+        dispatch(
+          markTransactionsMutated({
+            merchantTouched: Boolean(!editing && values.merchantId),
+          }),
+        );
         await load(page, search, filterType, filterAccount, filterCategory, filterDate);
+        void dispatch(syncDirtyFinanceData());
       } catch (e: unknown) {
         toast.error(e instanceof Error ? e.message : 'Something went wrong');
       }
@@ -396,7 +423,9 @@ export default function TransactionsClient({
         setDeleteTargetId(null);
         setSelectedTxDetails(null);
         toast.success('Transaction deleted');
+        dispatch(markTransactionsMutated());
         await load(page, search, filterType, filterAccount, filterCategory, filterDate);
+        void dispatch(syncDirtyFinanceData());
       } catch {
         toast.error('Delete failed');
       }

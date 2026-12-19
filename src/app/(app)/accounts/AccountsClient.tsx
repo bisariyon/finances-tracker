@@ -28,24 +28,25 @@ import { Button } from '@/components/ui/button';
 import { AccountTypeIcon } from '@/components/ui/account-icon';
 import { DatePicker } from '@/components/ui/date-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  markTransactionsMutated,
+  removeAccount,
+  setPrimaryAccount,
+  syncDirtyFinanceData,
+  upsertAccount,
+  type AccountRecord,
+} from '@/store/financeSlice';
 
 const DEFAULT_COLOR = '#00b386';
 
-type AccountData = {
-  _id: string;
-  name: string;
-  type: string;
-  balance: number;
-  color: string;
-  isDefault?: boolean;
-};
+type AccountData = AccountRecord;
 
-export default function AccountsClient({
-  initialAccounts,
-}: {
-  initialAccounts: AccountData[];
-}) {
-  const [accounts, setAccounts] = useState<AccountData[]>(initialAccounts);
+export default function AccountsClient() {
+  const dispatch = useAppDispatch();
+  const reduxAccounts = useAppSelector((s) => s.finance.accounts);
+  const accounts = reduxAccounts ?? [];
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AccountData | null>(null);
   const [selectedColor, setSelectedColor] = useState(DEFAULT_COLOR);
@@ -144,17 +145,8 @@ export default function AccountsClient({
           tags: [],
           notes: transferData.notes,
         });
-        setAccounts((prev) =>
-          prev.map((a) => {
-            if (a._id === transferData.fromAccountId) {
-              return { ...a, balance: a.balance - amt };
-            }
-            if (a._id === transferData.toAccountId) {
-              return { ...a, balance: a.balance + amt };
-            }
-            return a;
-          }),
-        );
+        dispatch(markTransactionsMutated());
+        void dispatch(syncDirtyFinanceData());
         toast.success('Transfer successful!');
         setTransferOpen(false);
       } catch (e: unknown) {
@@ -168,13 +160,13 @@ export default function AccountsClient({
       try {
         if (editing) {
           const updated = (await updateAccount(editing._id, values)) as unknown as AccountData;
-          setAccounts((prev) =>
-            prev.map((a) => (a._id === editing._id ? { ...a, ...updated } : a)),
-          );
+          dispatch(upsertAccount({ account: { ...editing, ...updated }, isEdit: true }));
+          void dispatch(syncDirtyFinanceData());
           toast.success('Account updated!');
         } else {
           const created = (await createAccount(values)) as unknown as AccountData;
-          setAccounts((prev) => [...prev, created]);
+          dispatch(upsertAccount({ account: created }));
+          void dispatch(syncDirtyFinanceData());
           toast.success('Account created!');
         }
         setOpen(false);
@@ -185,13 +177,13 @@ export default function AccountsClient({
   }
 
   async function handleSetDefault(id: string) {
-    const previous = accounts;
-    setAccounts((prev) => prev.map((a) => ({ ...a, isDefault: a._id === id })));
+    dispatch(setPrimaryAccount(id));
     try {
       await setDefaultAccount(id);
+      void dispatch(syncDirtyFinanceData());
       toast.success('Primary account updated');
     } catch {
-      setAccounts(previous);
+      void dispatch(syncDirtyFinanceData({ forceAll: true }));
       toast.error('Failed to set primary account');
     }
   }
@@ -202,13 +194,28 @@ export default function AccountsClient({
     startTransition(async () => {
       try {
         await deleteAccount(id);
-        setAccounts((prev) => prev.filter((a) => a._id !== id));
+        dispatch(removeAccount(id));
+        void dispatch(syncDirtyFinanceData());
         setDeleteTargetId(null);
         toast.success('Account deleted');
       } catch {
         toast.error('Delete failed');
       }
     });
+  }
+
+  if (reduxAccounts === null) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-40" />
+        <Skeleton className="h-32 w-full rounded-2xl" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-44 rounded-2xl" />
+          ))}
+        </div>
+      </div>
+    );
   }
 
   return (

@@ -20,14 +20,18 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { FancySelect } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  markAllDirty,
+  markTransactionsMutated,
+  syncDirtyFinanceData,
+} from '@/store/financeSlice';
 
-type AccountRef = { _id: string; name: string };
-type CategoryRef = { _id: string; name: string; type: string; color?: string };
 type MerchantRef = {
   _id: string;
   canonicalName: string;
   aliases?: string[];
-  categoryId?: { _id: string; name: string } | string;
+  categoryId?: { _id: string; name?: string } | string;
   usageCount?: number;
 };
 
@@ -79,18 +83,14 @@ function createTempId(): string {
   return `pending-${tempIdCounter}-${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : tempIdCounter}`;
 }
 
-export default function SettingsClient({
-  accounts,
-  categories,
-  merchants,
-  defaultAccountId,
-}: {
-  accounts: AccountRef[];
-  categories: CategoryRef[];
-  merchants: MerchantRef[];
-  defaultAccountId: string;
-}) {
+export default function SettingsClient() {
   const router = useRouter();
+  const dispatch = useAppDispatch();
+  const accounts = useAppSelector((s) => s.finance.accounts) ?? [];
+  const categories = useAppSelector((s) => s.finance.categories) ?? [];
+  const merchants = useAppSelector((s) => s.finance.merchants) ?? [];
+  const defaultAccountId =
+    accounts.find((a) => a.isDefault === true)?._id ?? accounts[0]?._id ?? '';
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const yesterdayStr = format(subDays(new Date(), 1), 'yyyy-MM-dd');
   const dayBeforeStr = format(subDays(new Date(), 2), 'yyyy-MM-dd');
@@ -266,6 +266,12 @@ export default function SettingsClient({
 
         const res = await createTransactionsBatch(payload);
         writePendingStorage([]);
+        dispatch(
+          markTransactionsMutated({
+            merchantTouched: payload.some((item) => Boolean(item.merchantId)),
+          }),
+        );
+        void dispatch(syncDirtyFinanceData());
         toast.success(`Saved ${res.insertedCount} transactions to database!`);
       } catch (err: unknown) {
         toast.error(err instanceof Error ? err.message : 'Failed to save batch');
@@ -370,6 +376,8 @@ export default function SettingsClient({
       );
 
       cancelImport();
+      dispatch(markAllDirty());
+      void dispatch(syncDirtyFinanceData({ forceAll: true }));
       router.refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Import failed');

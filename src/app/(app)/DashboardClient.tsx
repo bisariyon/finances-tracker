@@ -18,7 +18,11 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AccountTypeIcon } from '@/components/ui/account-icon';
 
-type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  setDashboardPeriod,
+  type DashboardData,
+} from '@/store/financeSlice';
 
 type TooltipPayloadItem = {
   name: string;
@@ -58,19 +62,16 @@ const CUSTOM_TOOLTIP = ({
   return null;
 };
 
-export default function DashboardClient({
-  initialData,
-  defaultMonth,
-  defaultYear,
-}: {
-  initialData: DashboardData;
-  defaultMonth: number;
-  defaultYear: number;
-}) {
-  const [month, setMonth] = useState(defaultMonth);
-  const [year, setYear] = useState(defaultYear);
-  const [data, setData] = useState<DashboardData>(initialData);
+export default function DashboardClient() {
+  const dispatch = useAppDispatch();
+  const dashboardByPeriod = useAppSelector((s) => s.finance.dashboardByPeriod);
+  const now = new Date();
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(now.getFullYear());
   const [loading, setLoading] = useState(false);
+
+  const periodKey = `${year}-${month}`;
+  const rawData = dashboardByPeriod[periodKey];
 
   async function navigate(dir: 'prev' | 'next') {
     let m = month + (dir === 'next' ? 1 : -1);
@@ -83,25 +84,46 @@ export default function DashboardClient({
       m = 12;
       y--;
     }
-    setLoading(true);
+    const nextKey = `${y}-${m}`;
     setMonth(m);
     setYear(y);
+    if (dashboardByPeriod[nextKey]) return;
+
+    setLoading(true);
     try {
       const newData = await getDashboardData(m, y);
-      setData(newData);
+      dispatch(setDashboardPeriod({ key: nextKey, data: newData as unknown as DashboardData }));
     } finally {
       setLoading(false);
     }
   }
 
+  const isLoading = loading || !rawData;
+  const data: DashboardData = rawData ?? {
+    totalBalance: 0,
+    totalIncome: 0,
+    totalExpense: 0,
+    savings: 0,
+    accounts: [],
+    recentTransactions: [],
+    categoryBreakdown: [],
+    merchantBreakdown: [],
+    monthlyTrend: [],
+  };
+
   const savingsRate =
-    data.totalIncome > 0 ? Math.round((data.savings / data.totalIncome) * 100) : 0;
+    data.totalIncome > 0
+      ? Math.round((data.savings / data.totalIncome) * 100)
+      : 0;
 
   const positiveAccountsSum = (data.accounts as unknown as AccountSummary[])
     .filter((a) => a.balance > 0)
     .reduce((sum, a) => sum + a.balance, 0);
 
-  const totalCategorySpend = data.categoryBreakdown.reduce((s, c) => s + c.amount, 0);
+  const totalCategorySpend = data.categoryBreakdown.reduce(
+    (s, c) => s + c.amount,
+    0,
+  );
   const topFiveCategories = data.categoryBreakdown.slice(0, 5);
 
   return (
@@ -112,7 +134,7 @@ export default function DashboardClient({
           <div>
             <p className="text-xs font-medium text-[#6b7280]">Total Net Worth</p>
             <div className="flex items-baseline gap-3 flex-wrap mt-1">
-              {loading ? (
+              {isLoading ? (
                 <Skeleton className="h-9 w-44" />
               ) : (
                 <h1
@@ -124,7 +146,7 @@ export default function DashboardClient({
                   {formatCurrency(data.totalBalance)}
                 </h1>
               )}
-              {!loading && (
+              {!isLoading && (
                 <span
                   className={cn(
                     'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium tabular-nums',
@@ -166,7 +188,7 @@ export default function DashboardClient({
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-6 pt-5 border-t border-[#f0f2f5]">
           <div>
             <p className="text-xs text-[#6b7280]">Income</p>
-            {loading ? (
+            {isLoading ? (
               <Skeleton className="h-6 w-24 mt-1" />
             ) : (
               <p className="text-base sm:text-lg font-semibold text-[#009e76] tabular-nums whitespace-nowrap mt-0.5">
@@ -176,7 +198,7 @@ export default function DashboardClient({
           </div>
           <div className="border-l border-[#f0f2f5] pl-4">
             <p className="text-xs text-[#6b7280]">Expenses</p>
-            {loading ? (
+            {isLoading ? (
               <Skeleton className="h-6 w-24 mt-1" />
             ) : (
               <p className="text-base sm:text-lg font-semibold text-[#df473c] tabular-nums whitespace-nowrap mt-0.5">
@@ -186,7 +208,7 @@ export default function DashboardClient({
           </div>
           <div className="col-span-2 sm:col-span-1 pt-3 border-t border-[#f0f2f5] sm:pt-0 sm:border-t-0 sm:border-l sm:pl-4">
             <p className="text-xs text-[#6b7280]">Net Cashflow</p>
-            {loading ? (
+            {isLoading ? (
               <Skeleton className="h-6 w-24 mt-1" />
             ) : (
               <p
@@ -215,7 +237,7 @@ export default function DashboardClient({
               </span>
             </div>
           </div>
-          {loading ? (
+          {isLoading ? (
             <Skeleton className="h-56 w-full rounded-xl" />
           ) : (
             <ResponsiveContainer width="100%" height={240}>
@@ -357,7 +379,7 @@ export default function DashboardClient({
             </Link>
           </div>
 
-          {loading ? (
+          {isLoading ? (
             <div className="space-y-3.5">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Skeleton key={i} className="h-8 w-full" />

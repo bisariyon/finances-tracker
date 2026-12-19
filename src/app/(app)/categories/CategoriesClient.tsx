@@ -30,36 +30,30 @@ import { Button } from '@/components/ui/button';
 import { FancySelect } from '@/components/ui/select';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  removeCategory,
+  removeMerchant,
+  syncDirtyFinanceData,
+  upsertCategory,
+  upsertMerchant,
+  type CategoryRecord,
+  type MerchantRecord,
+} from '@/store/financeSlice';
 
-type CategoryData = {
-  _id: string;
-  name: string;
-  type: 'income' | 'expense';
-  color: string;
-  icon: string;
-  isSystem?: boolean;
-};
-
-type MerchantData = {
-  _id: string;
-  canonicalName: string;
-  aliases: string[];
-  categoryId: { _id: string } | string;
-  usageCount?: number;
-};
+type CategoryData = CategoryRecord;
+type MerchantData = MerchantRecord;
 
 const DEFAULT_CAT_COLOR = '#00b386';
 const DEFAULT_CAT_ICON = 'Utensils';
 
-export default function CategoriesClient({
-  initialCategories,
-  initialMerchants,
-}: {
-  initialCategories: CategoryData[];
-  initialMerchants: MerchantData[];
-}) {
-  const [categories, setCategories] = useState<CategoryData[]>(initialCategories);
-  const [merchants, setMerchants] = useState<MerchantData[]>(initialMerchants);
+export default function CategoriesClient() {
+  const dispatch = useAppDispatch();
+  const reduxCategories = useAppSelector((s) => s.finance.categories);
+  const reduxMerchants = useAppSelector((s) => s.finance.merchants);
+  const categories = reduxCategories ?? [];
+  const merchants = reduxMerchants ?? [];
   const [catOpen, setCatOpen] = useState(false);
   const [merchantOpen, setMerchantOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<CategoryData | null>(null);
@@ -75,8 +69,9 @@ export default function CategoriesClient({
   } | null>(null);
   const [activeTab, setActiveTab] = useState<'expense' | 'income'>('expense');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
-    initialCategories.find((c) => c.type === 'expense')?._id ??
-      initialCategories[0]?._id ??
+    () =>
+      categories.find((c) => c.type === 'expense')?._id ??
+      categories[0]?._id ??
       '',
   );
 
@@ -163,15 +158,17 @@ export default function CategoriesClient({
       try {
         if (editingCat) {
           const updated = await updateCategory(editingCat._id, values);
-          setCategories((prev) =>
-            prev.map((c) =>
-              c._id === editingCat._id ? { ...c, ...(updated as CategoryData) } : c,
-            ),
+          dispatch(
+            upsertCategory({
+              category: { ...editingCat, ...(updated as CategoryData) },
+              isEdit: true,
+            }),
           );
+          void dispatch(syncDirtyFinanceData());
           toast.success('Category updated!');
         } else {
           const created = (await createCategory(values)) as CategoryData;
-          setCategories((prev) => [...prev, created]);
+          dispatch(upsertCategory({ category: created }));
           setSelectedCategoryId(created._id);
           setActiveTab(created.type);
           toast.success('Category created!');
@@ -190,13 +187,15 @@ export default function CategoriesClient({
       if (target.kind === 'category') {
         await deleteCategory(target.id);
         const next = categories.filter((c) => c._id !== target.id);
-        setCategories(next);
+        dispatch(removeCategory(target.id));
+        void dispatch(syncDirtyFinanceData());
         if (selectedCategoryId === target.id) {
           setSelectedCategoryId(next.find((c) => c.type === activeTab)?._id ?? '');
         }
       } else {
         await deleteMerchant(target.id);
-        setMerchants((prev) => prev.filter((m) => m._id !== target.id));
+        dispatch(removeMerchant(target.id));
+        void dispatch(syncDirtyFinanceData());
       }
       setDeleteConfirm(null);
       toast.success('Deleted');
@@ -209,15 +208,17 @@ export default function CategoriesClient({
         const data = { ...values, aliases };
         if (editingMerchant) {
           const updated = await updateMerchant(editingMerchant._id, data);
-          setMerchants((prev) =>
-            prev.map((m) =>
-              m._id === editingMerchant._id ? { ...m, ...(updated as MerchantData) } : m,
-            ),
+          dispatch(
+            upsertMerchant({
+              merchant: { ...editingMerchant, ...(updated as MerchantData) },
+              isEdit: true,
+            }),
           );
+          void dispatch(syncDirtyFinanceData());
           toast.success('Merchant updated!');
         } else {
           const created = await createMerchant(data);
-          setMerchants((prev) => [...prev, created as MerchantData]);
+          dispatch(upsertMerchant({ merchant: created as MerchantData }));
           toast.success('Merchant added!');
         }
         setMerchantOpen(false);
@@ -246,6 +247,18 @@ export default function CategoriesClient({
         return catId === activeCategory._id;
       })
     : [];
+
+  if (reduxCategories === null || reduxMerchants === null) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-48" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Skeleton className="lg:col-span-5 h-72 rounded-2xl" />
+          <Skeleton className="lg:col-span-7 h-72 rounded-2xl" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

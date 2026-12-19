@@ -27,8 +27,12 @@ import {
   SheetTitle,
   SheetDescription,
 } from '@/components/ui/sheet';
-
-type AnalyticsData = Awaited<ReturnType<typeof getAnalyticsData>>;
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import {
+  setAnalyticsYear,
+  setMonthlyBreakdownPeriod,
+  type AnalyticsData,
+} from '@/store/financeSlice';
 
 const CUSTOM_TOOLTIP = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
@@ -46,17 +50,15 @@ const CUSTOM_TOOLTIP = ({ active, payload, label }: any) => {
   return null;
 };
 
-export default function AnalyticsClient({
-  initialData,
-  defaultYear,
-}: {
-  initialData: AnalyticsData;
-  defaultYear: number;
-  accounts: any[];
-  categories: any[];
-}) {
+export default function AnalyticsClient() {
+  const dispatch = useAppDispatch();
+  const analyticsByYear = useAppSelector((s) => s.finance.analyticsByYear);
+  const monthlyBreakdownByPeriod = useAppSelector(
+    (s) => s.finance.monthlyBreakdownByPeriod,
+  );
+  const defaultYear = new Date().getFullYear();
+
   const [year, setYear] = useState(defaultYear);
-  const [data, setData] = useState<AnalyticsData>(initialData);
   const [loading, setLoading] = useState(false);
 
   const [activeView, setActiveView] = useState<'yearly' | 'monthly'>('monthly');
@@ -66,8 +68,26 @@ export default function AnalyticsClient({
   >('expense');
   const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
   const [monthlyYear, setMonthlyYear] = useState<number>(defaultYear);
-  const [monthlyData, setMonthlyData] = useState<any>(null);
   const [monthlyLoading, setMonthlyLoading] = useState(false);
+
+  const rawYearData = analyticsByYear[String(year)];
+  const data: AnalyticsData = rawYearData ?? {
+    monthly: [],
+    categoryBreakdown: [],
+    incomeCategoryBreakdown: [],
+    refundCategoryBreakdown: [],
+    merchantBreakdown: [],
+    refundMerchantBreakdown: [],
+    totalIncome: 0,
+    totalExpense: 0,
+    totalTransfer: 0,
+    totalRefund: 0,
+    savings: 0,
+  };
+  const isYearlyLoading = loading || !rawYearData;
+
+  const monthlyKey = `${monthlyYear}-${selectedMonth}`;
+  const monthlyData = monthlyBreakdownByPeriod[monthlyKey] ?? null;
   const [selectedCategoryTxs, setSelectedCategoryTxs] = useState<{
     id: string;
     name: string;
@@ -99,13 +119,14 @@ export default function AnalyticsClient({
   ];
 
   useEffect(() => {
+    if (monthlyData) return;
     let active = true;
     async function loadMonthlyData() {
       setMonthlyLoading(true);
       try {
         const breakdown = await getMonthlyBreakdown(monthlyYear, selectedMonth);
         if (active) {
-          setMonthlyData(breakdown);
+          dispatch(setMonthlyBreakdownPeriod({ key: monthlyKey, data: breakdown }));
           setActiveCategorySlice(null);
         }
       } catch (err) {
@@ -120,7 +141,7 @@ export default function AnalyticsClient({
     return () => {
       active = false;
     };
-  }, [monthlyYear, selectedMonth]);
+  }, [dispatch, monthlyData, monthlyKey, monthlyYear, selectedMonth]);
 
   useEffect(() => {
     if (!selectedCategoryTxs) return;
@@ -135,11 +156,12 @@ export default function AnalyticsClient({
 
   async function navigateYear(dir: 'prev' | 'next') {
     const y = year + (dir === 'next' ? 1 : -1);
-    setLoading(true);
     setYear(y);
+    if (analyticsByYear[String(y)]) return;
+    setLoading(true);
     try {
       const newData = await getAnalyticsData(y);
-      setData(newData);
+      dispatch(setAnalyticsYear({ key: String(y), data: newData }));
     } finally {
       setLoading(false);
     }
@@ -222,7 +244,7 @@ export default function AnalyticsClient({
           refund: data.totalRefund,
           transfer: data.totalTransfer,
           savings: data.savings,
-          isLoading: loading,
+          isLoading: isYearlyLoading,
         }
       : {
           income: monthlyData?.totalIncome ?? 0,
@@ -514,7 +536,7 @@ export default function AnalyticsClient({
                 </div>
               </div>
 
-              {loading ? (
+              {isYearlyLoading ? (
                 <Skeleton className="h-72 w-full" />
               ) : yearlyChartMode === 'bars' ? (
                 <ResponsiveContainer width="100%" height={260}>
@@ -642,7 +664,7 @@ export default function AnalyticsClient({
                 <h3 className="text-[#181a20] text-sm font-semibold mb-4">
                   {categoryLabel} Allocation — {year}
                 </h3>
-                {loading ? (
+                {isYearlyLoading ? (
                   <Skeleton className="h-60 w-full" />
                 ) : pieData.length === 0 ? (
                   <div className="h-56 flex items-center justify-center text-[#8b92a0] text-xs">
@@ -727,7 +749,7 @@ export default function AnalyticsClient({
                   <h3 className="text-[#181a20] text-sm font-semibold mb-4">
                     Top {categoryLabel} Payees
                   </h3>
-                  {loading ? (
+                  {isYearlyLoading ? (
                     <Skeleton className="h-60 w-full" />
                   ) : yearlyMerchantBreakdown.length === 0 ? (
                     <div className="h-56 flex items-center justify-center text-[#8b92a0] text-xs">
