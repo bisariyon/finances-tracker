@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation';
+import TransactionsClient from './transactions/TransactionsClient';
 
-export default async function DashboardPage() {
-  redirect('/transactions');
+export default function HomePage() {
+  return <TransactionsClient />;
 }

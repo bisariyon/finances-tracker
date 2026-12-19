@@ -17,29 +17,39 @@ export function hasActiveDialog(): boolean {
   return activeDialogStack.length > 0;
 }
 
-function armLedgerGuard(targetPath: string) {
+function armLedgerGuard(targetPath: string, userActivated: boolean) {
   if (typeof window === 'undefined' || activeDialogStack.length > 0) return;
 
   const baseState =
     window.history.state && typeof window.history.state === 'object'
       ? window.history.state
       : {};
-  const level = baseState.__fintrackGuardLevel as number | undefined;
 
-  if (level !== 1 && level !== 2) {
+  // Chrome Android skips history entries added without a real user gesture.
+  // Re-pushing once inside pointerdown/keydown replaces unactivated fallback
+  // entries with a genuine user-activated guard entry Chrome will not skip.
+  if (userActivated) {
+    if (baseState.__fintrackGuardUserActivated !== true) {
+      window.history.pushState(
+        {
+          ...baseState,
+          __fintrackGuardLevel: 2,
+          __fintrackGuardUserActivated: true,
+        },
+        '',
+        targetPath,
+      );
+    }
+    return;
+  }
+
+  if (baseState.__fintrackGuardLevel !== 1 && baseState.__fintrackGuardLevel !== 2) {
     window.history.pushState(
-      { ...baseState, __fintrackGuardLevel: 1 },
-      '',
-      targetPath,
-    );
-    window.history.pushState(
-      { ...baseState, __fintrackGuardLevel: 2 },
-      '',
-      targetPath,
-    );
-  } else if (level === 1) {
-    window.history.pushState(
-      { ...baseState, __fintrackGuardLevel: 2 },
+      {
+        ...baseState,
+        __fintrackGuardLevel: 1,
+        __fintrackGuardUserActivated: false,
+      },
       '',
       targetPath,
     );
@@ -58,14 +68,14 @@ function handleGlobalPopState(e: PopStateEvent) {
     e.stopImmediatePropagation();
     top?.close();
     if (ledgerGuardPath && activeDialogStack.length === 0) {
-      armLedgerGuard(ledgerGuardPath);
+      armLedgerGuard(ledgerGuardPath, false);
     }
     return;
   }
 
   if (ledgerGuardPath) {
     e.stopImmediatePropagation();
-    armLedgerGuard(ledgerGuardPath);
+    armLedgerGuard(ledgerGuardPath, false);
   }
 }
 
@@ -77,17 +87,18 @@ function ensureGlobalListener() {
 
 /**
  * Intercepts browser / Android Back presses while on a guarded route (e.g. `/transactions`)
- * so pressing Back any number of times keeps the user on the page and never exits or goes back.
+ * so pressing Back keeps the user on the page and never goes back to previous tabs.
  */
-export function useLedgerBackGuard(path: string) {
+export function useLedgerBackGuard() {
   useEffect(() => {
+    const path = window.location.pathname;
     ensureGlobalListener();
     ledgerGuardPath = path;
-    armLedgerGuard(path);
+    armLedgerGuard(path, false);
 
     const onUserInteraction = () => {
       if (ledgerGuardPath === path && activeDialogStack.length === 0) {
-        armLedgerGuard(path);
+        armLedgerGuard(path, true);
       }
     };
 
@@ -101,7 +112,7 @@ export function useLedgerBackGuard(path: string) {
       window.removeEventListener('pointerdown', onUserInteraction);
       window.removeEventListener('keydown', onUserInteraction);
     };
-  }, [path]);
+  }, []);
 }
 
 /**

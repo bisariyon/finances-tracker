@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Fintrack Personal Finance',
     short_name: 'Fintrack',
     description: 'Your personal finance ledger',
-    start_url: '/',
+    start_url: '/transactions',
     display: 'standalone',
     background_color: '#f7f8fa',
     theme_color: '#00b386',

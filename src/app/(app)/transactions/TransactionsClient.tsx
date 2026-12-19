@@ -174,7 +174,7 @@ export default function TransactionsClient() {
   // Android / Browser Back-button guard:
   // 1) Closing any open sheet/dialog pops only that dialog.
   // 2) Pressing Back any number of times on /transactions with no dialog open does nothing.
-  useLedgerBackGuard('/transactions');
+  useLedgerBackGuard();
 
   useBackClose(!!selectedTxDetails, () => setSelectedTxDetails(null));
   useBackClose(open, () => setOpen(false));
@@ -693,7 +693,7 @@ export default function TransactionsClient() {
       </div>
 
       {/* Date-Grouped Passbook Feed */}
-      {isLoading ? (
+      {isLoading || (!usingFiltered && transactionsDefault === null) ? (
         <div className="space-y-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-16 w-full rounded-2xl" />

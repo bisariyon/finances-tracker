@@ -1,22 +1,10 @@
-import { auth } from '@clerk/nextjs/server';
-import { getAppBootstrapData } from '@/actions/bootstrap';
 import Sidebar from '@/components/layout/Sidebar';
 import { Toaster } from '@/components/ui/sonner';
 import StoreProvider from '@/store/StoreProvider';
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { userId } = await auth();
-  const initialData = userId
-    ? await getAppBootstrapData({
-        accounts: true,
-        categories: true,
-        merchants: true,
-        transactions: true,
-      })
-    : undefined;
-
+export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <StoreProvider initialData={initialData}>
+    <StoreProvider>
       <div className="min-h-screen flex flex-col bg-[#f7f8fa] text-[#181a20]">
         <Sidebar />
         <main className="flex-1 flex flex-col min-w-0">
