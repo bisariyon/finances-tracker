@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition, useMemo } from 'react';
+import { useState, useTransition, useMemo, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TransactionSchema, type TransactionInput } from '@/lib/validations';
@@ -148,6 +148,7 @@ export default function TransactionsClient({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [txType, setTxType] = useState<TransactionInput['type']>('expense');
   const [amountInput, setAmountInput] = useState('');
+  const amountInputRef = useRef<HTMLInputElement>(null);
   const [selectedTxDetails, setSelectedTxDetails] = useState<TransactionRow | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
@@ -752,7 +753,7 @@ export default function TransactionsClient({
                       : 'text-[#6b7280] hover:text-[#181a20]',
                   )}
                 >
-                  {t.label === 'Self Transfer' ? 'Transfer' : t.label}
+                  {t.label}
                 </button>
               ))}
             </div>
@@ -775,29 +776,51 @@ export default function TransactionsClient({
                     })()}
                 </div>
                 <input type="hidden" {...register('amount', { valueAsNumber: true })} />
-                <Input
-                  type="text"
-                  inputMode="text"
-                  placeholder="0"
-                  value={amountInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setAmountInput(val);
-                    const evaluated = evaluateAmountExpression(val);
-                    setValue('amount', evaluated ?? 0, {
-                      shouldDirty: true,
-                      shouldValidate: evaluated !== null,
-                    });
-                  }}
-                  onBlur={() => {
-                    const evaluated = evaluateAmountExpression(amountInput);
-                    if (evaluated !== null && evaluated > 0) {
-                      setAmountInput(String(evaluated));
-                      setValue('amount', evaluated, { shouldValidate: true });
-                    }
-                  }}
-                  className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20] font-semibold tabular-nums"
-                />
+                <div className="relative">
+                  <Input
+                    ref={amountInputRef}
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={amountInput}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAmountInput(val);
+                      const evaluated = evaluateAmountExpression(val);
+                      setValue('amount', evaluated ?? 0, {
+                        shouldDirty: true,
+                        shouldValidate: evaluated !== null,
+                      });
+                    }}
+                    onBlur={() => {
+                      const evaluated = evaluateAmountExpression(amountInput);
+                      if (evaluated !== null && evaluated > 0) {
+                        setAmountInput(String(evaluated));
+                        setValue('amount', evaluated, { shouldValidate: true });
+                      }
+                    }}
+                    className="h-10 pr-12 bg-white border-[#d1d5db] rounded-xl text-[#181a20] font-semibold tabular-nums"
+                  />
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                    {(['+', '-'] as const).map((op) => (
+                      <button
+                        key={op}
+                        type="button"
+                        aria-label={op === '+' ? 'Add' : 'Subtract'}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          if (!amountInput.trim()) return;
+                          setAmountInput((prev) => `${prev.replace(/[+-]+$/, '')}${op}`);
+                          amountInputRef.current?.focus();
+                        }}
+                        className="w-5 h-6 rounded-md bg-[#f3f4f6] hover:bg-[#e5e7eb] text-[#374151] text-xs font-bold flex items-center justify-center cursor-pointer"
+                      >
+                        {op === '+' ? '+' : '−'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 {errors.amount && (
                   <p className="text-xs text-[#df473c] mt-1">{errors.amount.message}</p>
                 )}

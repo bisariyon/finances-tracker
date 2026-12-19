@@ -629,7 +629,7 @@ export default function SettingsClient({
                         : 'text-[#6b7280] hover:text-[#181a20]',
                     )}
                   >
-                    {t.label === 'Self Transfer' ? 'Transfer' : t.label}
+                    {t.label === 'Transfer' ? 'Transfer' : t.label}
                   </button>
                 ))}
               </div>
@@ -680,19 +680,40 @@ export default function SettingsClient({
                       </span>
                     )}
                   </div>
-                  <Input
-                    ref={amountRef}
-                    type="text"
-                    inputMode="text"
-                    placeholder="0"
-                    value={amountInput}
-                    onChange={(e) => setAmountInput(e.target.value)}
-                    onBlur={() => {
-                      const res = evaluateAmountExpression(amountInput);
-                      if (res !== null && res > 0) setAmountInput(String(res));
-                    }}
-                    className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20] font-semibold tabular-nums"
-                  />
+                  <div className="relative">
+                    <Input
+                      ref={amountRef}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={amountInput}
+                      onChange={(e) => setAmountInput(e.target.value)}
+                      onBlur={() => {
+                        const res = evaluateAmountExpression(amountInput);
+                        if (res !== null && res > 0) setAmountInput(String(res));
+                      }}
+                      className="h-10 pr-14 bg-white border-[#d1d5db] rounded-xl text-[#181a20] font-semibold tabular-nums"
+                    />
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                      {(['+', '-'] as const).map((op) => (
+                        <button
+                          key={op}
+                          type="button"
+                          aria-label={op === '+' ? 'Add' : 'Subtract'}
+                          onPointerDown={(e) => e.preventDefault()}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            if (!amountInput.trim()) return;
+                            setAmountInput((prev) => `${prev.replace(/[+-]+$/, '')}${op}`);
+                            amountRef.current?.focus();
+                          }}
+                          className="w-6 h-6 rounded-md bg-[#f3f4f6] hover:bg-[#e5e7eb] text-[#374151] text-xs font-bold flex items-center justify-center cursor-pointer"
+                        >
+                          {op === '+' ? '+' : '−'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <div>

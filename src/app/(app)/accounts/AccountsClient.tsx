@@ -224,7 +224,7 @@ export default function AccountsClient({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <Link
             href="/monthly-balances"
             className="inline-flex items-center gap-2 px-4 h-9 rounded-full text-xs font-medium bg-white border border-[#e5e7eb] text-[#374151] hover:bg-[#f3f4f6] transition-colors"
@@ -483,6 +483,7 @@ export default function AccountsClient({
               </label>
               <Input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20] tabular-nums"
                 {...register('balance', { valueAsNumber: true })}
@@ -550,6 +551,7 @@ export default function AccountsClient({
                 <span className="text-2xl font-semibold text-[#6b7280]">₹</span>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   required
                   min="0.01"

@@ -9,7 +9,7 @@ export const ACCOUNT_TYPES = [
 export const TRANSACTION_TYPES = [
   { value: "expense", label: "Expense" },
   { value: "income", label: "Income" },
-  { value: "transfer", label: "Self Transfer" },
+  { value: "transfer", label: "Transfer" },
   { value: "refund", label: "Refund" },
 ] as const;
 
