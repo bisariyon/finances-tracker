@@ -45,6 +45,7 @@ export type TransactionRecord = {
   merchantName?: string;
   tags: string[];
   notes?: string;
+  _pending?: boolean;
 };
 
 export type DashboardData = {
@@ -74,11 +75,24 @@ export type DirtyFlags = {
   statements: boolean;
 };
 
+export type LedgerViewState = {
+  page: number;
+  search: string;
+  filterType: string;
+  filterAccount: string;
+  filterCategory: string;
+  filterDate: string;
+  usingFiltered: boolean;
+  filteredRows: TransactionRecord[];
+  filteredTotal: number;
+};
+
 export type FinanceState = {
   accounts: AccountRecord[] | null;
   categories: CategoryRecord[] | null;
   merchants: MerchantRecord[] | null;
   transactionsDefault: { transactions: TransactionRecord[]; total: number } | null;
+  ledgerView: LedgerViewState;
   dashboardByPeriod: Record<string, DashboardData>;
   analyticsByYear: Record<string, AnalyticsData>;
   monthlyBreakdownByPeriod: Record<string, MonthlyBreakdownData>;
@@ -93,6 +107,17 @@ const initialState: FinanceState = {
   categories: null,
   merchants: null,
   transactionsDefault: null,
+  ledgerView: {
+    page: 1,
+    search: '',
+    filterType: '',
+    filterAccount: '',
+    filterCategory: '',
+    filterDate: '',
+    usingFiltered: false,
+    filteredRows: [],
+    filteredTotal: 0,
+  },
   dashboardByPeriod: {},
   analyticsByYear: {},
   monthlyBreakdownByPeriod: {},
@@ -179,9 +204,16 @@ const financeSlice = createSlice({
         state.dirty.merchants = false;
       }
       if (p.transactionsDefault !== undefined) {
-        state.transactionsDefault = p.transactionsDefault as {
-          transactions: TransactionRecord[];
-          total: number;
+        const existingPending = (state.transactionsDefault?.transactions ?? []).filter(
+          (t) => t._pending && t._id.startsWith('temp-'),
+        );
+        const serverRows = p.transactionsDefault.transactions as TransactionRecord[];
+        const merged = [...existingPending, ...serverRows].sort(
+          (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+        );
+        state.transactionsDefault = {
+          transactions: merged,
+          total: p.transactionsDefault.total + existingPending.length,
         };
         state.dirty.transactions = false;
       }
@@ -219,6 +251,10 @@ const financeSlice = createSlice({
     ) {
       state.transactionsDefault = action.payload;
       state.dirty.transactions = false;
+    },
+
+    setLedgerView(state, action: PayloadAction<Partial<LedgerViewState>>) {
+      state.ledgerView = { ...state.ledgerView, ...action.payload };
     },
 
     setDashboardPeriod(
@@ -388,6 +424,97 @@ const financeSlice = createSlice({
         statements: true,
       };
     },
+
+    addOptimisticTransaction(state, action: PayloadAction<TransactionRecord>) {
+      const current = state.transactionsDefault?.transactions ?? [];
+      const next = [action.payload, ...current].sort(
+        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+      );
+      state.transactionsDefault = {
+        transactions: next,
+        total: (state.transactionsDefault?.total ?? 0) + 1,
+      };
+      if (state.ledgerView.usingFiltered) {
+        state.ledgerView.filteredRows = [action.payload, ...state.ledgerView.filteredRows].sort(
+          (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+        );
+        state.ledgerView.filteredTotal += 1;
+      }
+    },
+
+    resolveOptimisticTransaction(
+      state,
+      action: PayloadAction<{ tempId: string; savedId: string }>,
+    ) {
+      if (state.transactionsDefault) {
+        state.transactionsDefault.transactions = state.transactionsDefault.transactions.map(
+          (tx) =>
+            tx._id === action.payload.tempId
+              ? { ...tx, _id: action.payload.savedId, _pending: false }
+              : tx,
+        );
+      }
+      if (state.ledgerView.usingFiltered) {
+        state.ledgerView.filteredRows = state.ledgerView.filteredRows.map((tx) =>
+          tx._id === action.payload.tempId
+            ? { ...tx, _id: action.payload.savedId, _pending: false }
+            : tx,
+        );
+      }
+    },
+
+    rollbackOptimisticTransaction(state, action: PayloadAction<string>) {
+      if (state.transactionsDefault) {
+        state.transactionsDefault.transactions = state.transactionsDefault.transactions.filter(
+          (tx) => tx._id !== action.payload,
+        );
+        state.transactionsDefault.total = Math.max(0, state.transactionsDefault.total - 1);
+      }
+      if (state.ledgerView.usingFiltered) {
+        state.ledgerView.filteredRows = state.ledgerView.filteredRows.filter(
+          (tx) => tx._id !== action.payload,
+        );
+        state.ledgerView.filteredTotal = Math.max(0, state.ledgerView.filteredTotal - 1);
+      }
+    },
+
+    updateOptimisticTransaction(state, action: PayloadAction<TransactionRecord>) {
+      const applyUpdate = (list: TransactionRecord[]) => {
+        const idx = list.findIndex((t) => t._id === action.payload._id);
+        if (idx >= 0) {
+          list[idx] = action.payload;
+          list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+          return false;
+        }
+        list.unshift(action.payload);
+        list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        return true;
+      };
+
+      if (state.transactionsDefault) {
+        const added = applyUpdate(state.transactionsDefault.transactions);
+        if (added) state.transactionsDefault.total += 1;
+      }
+      if (state.ledgerView.usingFiltered) {
+        const added = applyUpdate(state.ledgerView.filteredRows);
+        if (added) state.ledgerView.filteredTotal += 1;
+      }
+    },
+
+    removeOptimisticTransaction(state, action: PayloadAction<string>) {
+      if (state.transactionsDefault) {
+        state.transactionsDefault.transactions = state.transactionsDefault.transactions.filter(
+          (tx) => tx._id !== action.payload,
+        );
+        state.transactionsDefault.total = Math.max(0, state.transactionsDefault.total - 1);
+      }
+      if (state.ledgerView.usingFiltered) {
+        state.ledgerView.filteredRows = state.ledgerView.filteredRows.filter(
+          (tx) => tx._id !== action.payload,
+        );
+        state.ledgerView.filteredTotal = Math.max(0, state.ledgerView.filteredTotal - 1);
+      }
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -412,6 +539,7 @@ const financeSlice = createSlice({
 export const {
   applyBootstrapData,
   setTransactionsDefault,
+  setLedgerView,
   setDashboardPeriod,
   setAnalyticsYear,
   setMonthlyBreakdownPeriod,
@@ -425,6 +553,11 @@ export const {
   removeMerchant,
   markTransactionsMutated,
   markAllDirty,
+  addOptimisticTransaction,
+  resolveOptimisticTransaction,
+  rollbackOptimisticTransaction,
+  updateOptimisticTransaction,
+  removeOptimisticTransaction,
 } = financeSlice.actions;
 
 export default financeSlice.reducer;

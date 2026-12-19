@@ -32,6 +32,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useBackClose } from '@/hooks/useBackClose';
 import {
   removeCategory,
   removeMerchant,
@@ -67,6 +68,10 @@ export default function CategoriesClient() {
     id: string;
     name: string;
   } | null>(null);
+
+  useBackClose(catOpen, () => setCatOpen(false));
+  useBackClose(merchantOpen, () => setMerchantOpen(false));
+  useBackClose(!!deleteConfirm, () => setDeleteConfirm(null));
   const [activeTab, setActiveTab] = useState<'expense' | 'income'>('expense');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
     () =>
@@ -243,9 +248,9 @@ export default function CategoriesClient() {
 
   const activeMerchants = activeCategory
     ? merchants.filter((m) => {
-        const catId = typeof m.categoryId === 'object' ? m.categoryId._id : m.categoryId;
-        return catId === activeCategory._id;
-      })
+      const catId = typeof m.categoryId === 'object' ? m.categoryId._id : m.categoryId;
+      return catId === activeCategory._id;
+    })
     : [];
 
   if (reduxCategories === null || reduxMerchants === null) {
@@ -501,7 +506,7 @@ export default function CategoriesClient() {
       </div>
 
       {/* Slide-Over Category Sheet */}
-      <Sheet open={catOpen} onOpenChange={setCatOpen}>
+      <Sheet open={catOpen} onOpenChange={setCatOpen} disablePointerDismissal>
         <SheetContent>
           <SheetHeader>
             <SheetTitle>
@@ -604,7 +609,7 @@ export default function CategoriesClient() {
       </Sheet>
 
       {/* Slide-Over Merchant Sheet */}
-      <Sheet open={merchantOpen} onOpenChange={setMerchantOpen}>
+      <Sheet open={merchantOpen} onOpenChange={setMerchantOpen} disablePointerDismissal>
         <SheetContent>
           <SheetHeader>
             <SheetTitle>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { TransactionSchema, type TransactionInput } from '@/lib/validations';
@@ -41,10 +41,17 @@ import { FancySelect } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { hasActiveDialog, useBackClose } from '@/hooks/useBackClose';
 import {
+  addOptimisticTransaction,
   markTransactionsMutated,
+  removeOptimisticTransaction,
+  resolveOptimisticTransaction,
+  rollbackOptimisticTransaction,
+  setLedgerView,
   setTransactionsDefault,
   syncDirtyFinanceData,
+  updateOptimisticTransaction,
   type TransactionRecord,
 } from '@/store/financeSlice';
 
@@ -70,9 +77,26 @@ type TransactionRow = {
   toAccountId?: AccountRef | string | null;
   categoryId?: CategoryRef | null;
   merchantId?: MerchantRef | string | null;
+  _pending?: boolean;
 };
 
-function TxCircleIcon({ type }: { type: string }) {
+let optimisticTxCounter = 0;
+function createOptimisticTxId(): string {
+  optimisticTxCounter += 1;
+  return `temp-${optimisticTxCounter}`;
+}
+
+function TxCircleIcon({ type, pending }: { type: string; pending?: boolean }) {
+  if (pending) {
+    return (
+      <div
+        title="Saving transaction..."
+        className="w-10 h-10 rounded-full bg-[#f59e0b]/15 text-[#d97706] border border-[#f59e0b]/30 flex items-center justify-center shrink-0"
+      >
+        <LoaderCircle size={16} className="animate-spin" />
+      </div>
+    );
+  }
   const isPositive = type === 'income' || type === 'repayment';
   if (type === 'transfer') {
     return (
@@ -127,24 +151,18 @@ export default function TransactionsClient() {
   const categories = (useAppSelector((s) => s.finance.categories) ?? []) as CategoryRef[];
   const merchants = (useAppSelector((s) => s.finance.merchants) ?? []) as MerchantRef[];
   const transactionsDefault = useAppSelector((s) => s.finance.transactionsDefault);
+  const ledgerView = useAppSelector((s) => s.finance.ledgerView);
   const reduxAccounts = useAppSelector((s) => s.finance.accounts);
   const defaultAccountId =
     (reduxAccounts?.find((a) => a.isDefault === true)?._id ?? accounts[0]?._id ?? '');
 
-  const [filteredRows, setFilteredRows] = useState<TransactionRow[]>([]);
-  const [filteredTotal, setFilteredTotal] = useState(0);
-  const [usingFiltered, setUsingFiltered] = useState(false);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [filterType, setFilterType] = useState('');
-  const [filterAccount, setFilterAccount] = useState('');
-  const [filterCategory, setFilterCategory] = useState('');
-  const [filterDate, setFilterDate] = useState('');
+  const { page, filterType, filterAccount, filterCategory, filterDate, usingFiltered, filteredRows, filteredTotal } =
+    ledgerView;
+  const [search, setSearch] = useState(ledgerView.search);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TransactionRow | null>(null);
-  const [isPending, startTransition] = useTransition();
   const [isLoading, setIsLoading] = useState(false);
-  const [loadingDirection, setLoadingDirection] = useState<'previous' | 'next' | null>(null);
+  const [loadingDirection, setLoadingDirection] = useState<'previous' | 'next' | 'reset' | null>(null);
   const [merchantSuggestions, setMerchantSuggestions] = useState<MerchantRef[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [txType, setTxType] = useState<TransactionInput['type']>('expense');
@@ -153,11 +171,35 @@ export default function TransactionsClient() {
   const [selectedTxDetails, setSelectedTxDetails] = useState<TransactionRow | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
+  // Android / Browser Back-button guard:
+  // 1) Closing any open sheet/dialog pops only that dialog.
+  // 2) Pressing Back on /transactions with no dialog open does nothing (does not leave /transactions).
+  useEffect(() => {
+    if (!window.history.state?.__fintrackLedgerGuard) {
+      window.history.pushState(
+        { ...window.history.state, __fintrackLedgerGuard: true },
+        '',
+      );
+    }
+    const handleLedgerBack = (e: PopStateEvent) => {
+      if (hasActiveDialog()) return;
+      if (!e.state?.__fintrackLedgerGuard) {
+        window.history.pushState({ ...e.state, __fintrackLedgerGuard: true }, '');
+      }
+    };
+    window.addEventListener('popstate', handleLedgerBack);
+    return () => window.removeEventListener('popstate', handleLedgerBack);
+  }, []);
+
+  useBackClose(!!selectedTxDetails, () => setSelectedTxDetails(null));
+  useBackClose(open, () => setOpen(false));
+  useBackClose(!!deleteTargetId, () => setDeleteTargetId(null));
+
   const limit = 30;
   const transactions = useMemo<TransactionRow[]>(
     () =>
       usingFiltered
-        ? filteredRows
+        ? (filteredRows as TransactionRow[])
         : ((transactionsDefault?.transactions as TransactionRow[] | undefined) ?? []),
     [usingFiltered, filteredRows, transactionsDefault],
   );
@@ -229,23 +271,48 @@ export default function TransactionsClient() {
             total: res.total,
           }),
         );
-        setUsingFiltered(false);
+        dispatch(
+          setLedgerView({
+            page: 1,
+            search: '',
+            filterType: '',
+            filterAccount: '',
+            filterCategory: '',
+            filterDate: '',
+            usingFiltered: false,
+            filteredRows: [],
+            filteredTotal: 0,
+          }),
+        );
       } else {
-        setFilteredRows(res.transactions as TransactionRow[]);
-        setFilteredTotal(res.total);
-        setUsingFiltered(true);
+        dispatch(
+          setLedgerView({
+            page: p,
+            search: s,
+            filterType: fType,
+            filterAccount: fAcc,
+            filterCategory: fCat,
+            filterDate: fDate,
+            usingFiltered: true,
+            filteredRows: res.transactions as TransactionRecord[],
+            filteredTotal: res.total,
+          }),
+        );
       }
-      setPage(p);
     } finally {
       setIsLoading(false);
     }
   }
 
-  async function changePage(direction: 'previous' | 'next') {
+  async function changePage(direction: 'previous' | 'next' | 'reset') {
     setLoadingDirection(direction);
     try {
+      const targetPage =
+        direction === 'reset'
+          ? 1
+          : page + (direction === 'next' ? 1 : -1);
       await load(
-        page + (direction === 'next' ? 1 : -1),
+        targetPage,
         search,
         filterType,
         filterAccount,
@@ -367,6 +434,42 @@ export default function TransactionsClient() {
     setMerchantSuggestions([]);
   }
 
+  function buildOptimisticRow(id: string, values: TransactionInput, pending: boolean): TransactionRecord {
+    const acc = reduxAccounts?.find((a) => a._id === values.accountId) ?? null;
+    const toAcc = values.toAccountId
+      ? reduxAccounts?.find((a) => a._id === values.toAccountId) ?? null
+      : null;
+    const cat = values.categoryId
+      ? categories.find((c) => c._id === values.categoryId)
+      : undefined;
+    const merch = values.merchantId
+      ? merchants.find((m) => m._id === values.merchantId)
+      : undefined;
+
+    return {
+      _id: id,
+      amount: values.amount,
+      type: values.type,
+      date: new Date(values.date).toISOString(),
+      accountId: acc
+        ? { _id: acc._id, name: acc.name, type: acc.type, color: acc.color }
+        : null,
+      toAccountId: toAcc
+        ? { _id: toAcc._id, name: toAcc.name, type: toAcc.type, color: toAcc.color }
+        : null,
+      categoryId: cat
+        ? { _id: cat._id, name: cat.name, color: cat.color ?? '#6b7280', icon: 'Circle' }
+        : null,
+      merchantId: merch
+        ? { _id: merch._id, canonicalName: merch.canonicalName, aliases: merch.aliases ?? [] }
+        : null,
+      merchantName: values.merchantName?.trim() || undefined,
+      tags: values.tags ?? [],
+      notes: values.notes?.trim() || undefined,
+      _pending: pending,
+    };
+  }
+
   // ── Submit ─────────────────────────────────────────────────────────────────
   function onSubmit(values: TransactionInput) {
     const isTransfer = (txType as string) === 'transfer';
@@ -388,48 +491,78 @@ export default function TransactionsClient() {
       }
     }
 
-    startTransition(async () => {
-      try {
-        if (editing) {
+    if (editing) {
+      const prevRow = editing;
+      const optimisticUpdated = buildOptimisticRow(prevRow._id, values, true);
+      setOpen(false);
+      dispatch(updateOptimisticTransaction(optimisticUpdated));
+
+      void (async () => {
+        try {
           await updateTransaction(
-            editing._id,
+            prevRow._id,
             values as Parameters<typeof updateTransaction>[1],
           );
+          dispatch(updateOptimisticTransaction({ ...optimisticUpdated, _pending: false }));
+          dispatch(markTransactionsMutated());
+          void dispatch(syncDirtyFinanceData());
           toast.success('Transaction updated!');
-        } else {
-          await createTransaction(values as Parameters<typeof createTransaction>[0]);
-          toast.success('Transaction added!');
+        } catch (e: unknown) {
+          dispatch(updateOptimisticTransaction({ ...(prevRow as TransactionRecord), _pending: false }));
+          toast.error(e instanceof Error ? e.message : 'Failed to update transaction');
         }
-        setOpen(false);
+      })();
+      return;
+    }
+
+    const tempId = createOptimisticTxId();
+    const optimisticTx = buildOptimisticRow(tempId, values, true);
+
+    setOpen(false);
+    dispatch(addOptimisticTransaction(optimisticTx));
+
+    void (async () => {
+      try {
+        const created = (await createTransaction(
+          values as Parameters<typeof createTransaction>[0],
+        )) as { _id?: string } | null;
+        const savedId = created?._id ? String(created._id) : tempId;
+        dispatch(resolveOptimisticTransaction({ tempId, savedId }));
         dispatch(
           markTransactionsMutated({
-            merchantTouched: Boolean(!editing && values.merchantId),
+            merchantTouched: Boolean(values.merchantId),
           }),
         );
-        await load(page, search, filterType, filterAccount, filterCategory, filterDate);
         void dispatch(syncDirtyFinanceData());
+        toast.success('Transaction added!');
       } catch (e: unknown) {
-        toast.error(e instanceof Error ? e.message : 'Something went wrong');
+        dispatch(rollbackOptimisticTransaction(tempId));
+        toast.error(e instanceof Error ? e.message : 'Failed to save transaction');
       }
-    });
+    })();
   }
 
   function confirmDeleteTransaction() {
     if (!deleteTargetId) return;
     const id = deleteTargetId;
-    startTransition(async () => {
+    const snapshot = transactions.find((t) => t._id === id);
+    setDeleteTargetId(null);
+    setSelectedTxDetails(null);
+    dispatch(removeOptimisticTransaction(id));
+
+    void (async () => {
       try {
         await deleteTransaction(id);
-        setDeleteTargetId(null);
-        setSelectedTxDetails(null);
-        toast.success('Transaction deleted');
         dispatch(markTransactionsMutated());
-        await load(page, search, filterType, filterAccount, filterCategory, filterDate);
         void dispatch(syncDirtyFinanceData());
+        toast.success('Transaction deleted');
       } catch {
-        toast.error('Delete failed');
+        if (snapshot) {
+          dispatch(addOptimisticTransaction({ ...(snapshot as TransactionRecord), _pending: false }));
+        }
+        toast.error('Failed to delete transaction');
       }
-    });
+    })();
   }
 
   async function applyFilter(type?: string, acc?: string, cat?: string, date?: string) {
@@ -437,10 +570,14 @@ export default function TransactionsClient() {
     const a = acc ?? filterAccount;
     const c = cat ?? filterCategory;
     const d = date ?? filterDate;
-    setFilterType(t);
-    setFilterAccount(a);
-    setFilterCategory(c);
-    setFilterDate(d);
+    dispatch(
+      setLedgerView({
+        filterType: t,
+        filterAccount: a,
+        filterCategory: c,
+        filterDate: d,
+      }),
+    );
     await load(1, search, t, a, c, d);
   }
 
@@ -454,8 +591,8 @@ export default function TransactionsClient() {
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
+      {/* Sticky Header */}
+      <div className="sticky top-16 z-30 -mx-4 px-4 md:-mx-8 md:px-8 -mt-3 py-3 bg-[#f7f8fa]/95 backdrop-blur-md border-b border-[#e5e7eb]/70 flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#181a20]">
             Passbook
@@ -561,10 +698,6 @@ export default function TransactionsClient() {
             type="button"
             onClick={() => {
               setSearch('');
-              setFilterType('');
-              setFilterAccount('');
-              setFilterCategory('');
-              setFilterDate('');
               load(1, '', '', '', '', '');
             }}
             className="h-9 px-3.5 text-xs text-[#374151] flex items-center gap-1.5 border border-[#e5e7eb] bg-white rounded-full hover:bg-[#f3f4f6] transition-colors cursor-pointer"
@@ -575,7 +708,7 @@ export default function TransactionsClient() {
       </div>
 
       {/* Date-Grouped Passbook Feed */}
-      {isPending || isLoading ? (
+      {isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-16 w-full rounded-2xl" />
@@ -648,17 +781,24 @@ export default function TransactionsClient() {
                   return (
                     <div
                       key={tx._id}
-                      onClick={() => setSelectedTxDetails(tx)}
-                      className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-[#f9fafb] transition-colors cursor-pointer group"
+                      onClick={() => {
+                        if (!tx._pending) setSelectedTxDetails(tx);
+                      }}
+                      className={cn(
+                        'flex items-center justify-between gap-4 px-5 py-4 transition-colors group',
+                        tx._pending ? 'opacity-85 cursor-default' : 'hover:bg-[#f9fafb] cursor-pointer',
+                      )}
                     >
                       <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                        <TxCircleIcon type={tx.type} />
+                        <TxCircleIcon type={tx.type} pending={tx._pending} />
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-[#181a20] truncate">
                             {title}
                           </p>
                           <p className="text-xs text-[#8b92a0] truncate mt-0.5">
-                            {subtitleParts.join(' · ') || tx.type}
+                            {tx._pending
+                              ? 'Pending save...'
+                              : subtitleParts.join(' · ') || tx.type}
                           </p>
                         </div>
                       </div>
@@ -678,27 +818,29 @@ export default function TransactionsClient() {
                           {formatCurrency(tx.amount)}
                         </span>
 
-                        <div
-                          className="hidden sm:flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => openEdit(tx)}
-                            aria-label="Edit transaction"
-                            className="w-7 h-7 rounded-full hover:bg-[#eef0f4] text-[#6b7280] hover:text-[#181a20] flex items-center justify-center cursor-pointer"
+                        {!tx._pending && (
+                          <div
+                            className="hidden sm:flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            <Pencil size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTargetId(tx._id)}
-                            aria-label="Delete transaction"
-                            className="w-7 h-7 rounded-full hover:bg-[#eef0f4] text-[#6b7280] hover:text-[#df473c] flex items-center justify-center cursor-pointer"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(tx)}
+                              aria-label="Edit transaction"
+                              className="w-7 h-7 rounded-full hover:bg-[#eef0f4] text-[#6b7280] hover:text-[#181a20] flex items-center justify-center cursor-pointer"
+                            >
+                              <Pencil size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargetId(tx._id)}
+                              aria-label="Delete transaction"
+                              className="w-7 h-7 rounded-full hover:bg-[#eef0f4] text-[#6b7280] hover:text-[#df473c] flex items-center justify-center cursor-pointer"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -715,7 +857,23 @@ export default function TransactionsClient() {
           <span className="text-xs text-[#6b7280] tabular-nums" aria-live="polite">
             {isLoading ? 'Loading...' : `Page ${page} of ${totalPages}`}
           </span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {page > 1 && (
+              <button
+                type="button"
+                aria-label="Reset to page 1"
+                disabled={isLoading}
+                onClick={() => changePage('reset')}
+                className="inline-flex h-9 px-3.5 items-center gap-1 rounded-full border border-[#e5e7eb] bg-white text-xs font-medium text-[#374151] hover:bg-[#f3f4f6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {loadingDirection === 'reset' ? (
+                  <LoaderCircle size={13} className="animate-spin" />
+                ) : (
+                  <RotateCcw size={13} />
+                )}
+                Page 1
+              </button>
+            )}
             <button
               type="button"
               aria-label="Previous page"
@@ -749,7 +907,7 @@ export default function TransactionsClient() {
       )}
 
       {/* ── Slide-Over Add/Edit Transaction Sheet ─────────────────────────── */}
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={setOpen} disablePointerDismissal>
         <SheetContent>
           <SheetHeader>
             <SheetTitle>
@@ -1050,14 +1208,9 @@ export default function TransactionsClient() {
             <div className="pt-2">
               <Button
                 type="submit"
-                disabled={isPending}
                 className="w-full h-11 rounded-full bg-[#00b386] hover:bg-[#009e76] text-white font-semibold cursor-pointer"
               >
-                {isPending
-                  ? 'Saving...'
-                  : editing
-                    ? 'Save Changes'
-                    : 'Confirm Transaction'}
+                {editing ? 'Save Changes' : 'Confirm Transaction'}
               </Button>
             </div>
           </form>
@@ -1195,7 +1348,6 @@ export default function TransactionsClient() {
         title="Delete Transaction?"
         description="This will remove the entry and automatically revert its effect on your account balance."
         confirmLabel="Delete Entry"
-        isPending={isPending}
         onConfirm={confirmDeleteTransaction}
       />
     </div>

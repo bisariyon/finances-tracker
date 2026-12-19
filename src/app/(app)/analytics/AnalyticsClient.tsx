@@ -28,6 +28,7 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useBackClose } from '@/hooks/useBackClose';
 import {
   setAnalyticsYear,
   setMonthlyBreakdownPeriod,
@@ -143,16 +144,7 @@ export default function AnalyticsClient() {
     };
   }, [dispatch, monthlyData, monthlyKey, monthlyYear, selectedMonth]);
 
-  useEffect(() => {
-    if (!selectedCategoryTxs) return;
-    window.history.pushState({ dialogOpen: true }, '');
-    const handlePopState = () => setSelectedCategoryTxs(null);
-    window.addEventListener('popstate', handlePopState);
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-      if (window.history.state?.dialogOpen) window.history.back();
-    };
-  }, [selectedCategoryTxs]);
+  useBackClose(!!selectedCategoryTxs, () => setSelectedCategoryTxs(null));
 
   async function navigateYear(dir: 'prev' | 'next') {
     const y = year + (dir === 'next' ? 1 : -1);

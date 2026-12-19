@@ -30,6 +30,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useBackClose } from '@/hooks/useBackClose';
 import {
   markTransactionsMutated,
   removeAccount,
@@ -54,6 +55,10 @@ export default function AccountsClient() {
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
   const [transferOpen, setTransferOpen] = useState(false);
+
+  useBackClose(open, () => setOpen(false));
+  useBackClose(transferOpen, () => setTransferOpen(false));
+  useBackClose(!!deleteTargetId, () => setDeleteTargetId(null));
   const [transferData, setTransferData] = useState({
     fromAccountId: '',
     toAccountId: '',
@@ -421,7 +426,7 @@ export default function AccountsClient() {
       )}
 
       {/* Slide-Over Add/Edit Account Sheet */}
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={setOpen} disablePointerDismissal>
         <SheetContent>
           <SheetHeader>
             <SheetTitle>{editing ? 'Edit Account' : 'Create Account'}</SheetTitle>
@@ -540,7 +545,7 @@ export default function AccountsClient() {
       </Sheet>
 
       {/* Slide-Over Transfer Sheet */}
-      <Sheet open={transferOpen} onOpenChange={setTransferOpen}>
+      <Sheet open={transferOpen} onOpenChange={setTransferOpen} disablePointerDismissal>
         <SheetContent>
           <SheetHeader>
             <SheetTitle>Self Transfer</SheetTitle>

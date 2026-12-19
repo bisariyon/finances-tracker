@@ -16,8 +16,8 @@ import {
 
 const primaryNav = [
   { href: '/dashboard', label: 'Explore', shortLabel: 'Home', icon: LayoutDashboard },
-  { href: '/transactions', label: 'Ledger', shortLabel: 'Ledger', icon: ArrowLeftRight },
   { href: '/accounts', label: 'Accounts', shortLabel: 'Accounts', icon: Wallet },
+  { href: '/transactions', label: 'Ledger', shortLabel: 'Ledger', icon: ArrowLeftRight },
   { href: '/monthly-balances', label: 'Statements', shortLabel: 'Statements', icon: CalendarRange },
   { href: '/analytics', label: 'Analytics', shortLabel: 'Analytics', icon: BarChart3 },
   { href: '/categories', label: 'Categories', shortLabel: 'Tags', icon: Tag },
