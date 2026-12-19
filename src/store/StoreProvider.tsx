@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Provider } from 'react-redux';
+import { useAuth } from '@clerk/nextjs';
 import { makeStore } from './store';
 import {
   applyBootstrapData,
@@ -16,6 +17,8 @@ export default function StoreProvider({
   initialData?: Partial<BootstrapResponse>;
   children: React.ReactNode;
 }) {
+  const { isLoaded, isSignedIn } = useAuth();
+
   const [store] = useState(() => {
     const s = makeStore();
     if (initialData) {
@@ -25,8 +28,23 @@ export default function StoreProvider({
   });
 
   useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      process.env.NODE_ENV === 'production'
+    ) {
+      navigator.serviceWorker.register('/sw.js').catch(() => { });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      window.location.href = '/sign-in';
+      return;
+    }
     void store.dispatch(syncDirtyFinanceData());
-  }, [store]);
+  }, [isLoaded, isSignedIn, store]);
 
   return <Provider store={store}>{children}</Provider>;
 }

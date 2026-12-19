@@ -16,6 +16,15 @@ const nextConfig: NextConfig = {
     ];
     return [
       { source: "/manifest.webmanifest", headers: assetCache },
+      {
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+        ],
+      },
       { source: "/icon", headers: assetCache },
       { source: "/icon-192x192.png", headers: assetCache },
       { source: "/icon-512x512.png", headers: assetCache },
