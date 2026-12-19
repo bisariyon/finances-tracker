@@ -13,6 +13,9 @@ import mongoose from "mongoose";
 export async function getTransactions(filters?: {
   month?: number;
   year?: number;
+  date?: string;
+  startDate?: string;
+  endDate?: string;
   accountId?: string;
   categoryId?: string;
   type?: string;
@@ -29,7 +32,20 @@ export async function getTransactions(filters?: {
   const page = filters?.page ?? 1;
   const limit = filters?.limit ?? 20;
 
-  if (filters?.month && filters?.year) {
+  if (filters?.startDate && filters?.endDate) {
+    query.date = {
+      $gte: new Date(filters.startDate),
+      $lte: new Date(filters.endDate),
+    };
+  } else if (filters?.date) {
+    const [y, m, d] = filters.date.split("-").map(Number);
+    if (y && m && d) {
+      query.date = {
+        $gte: new Date(y, m - 1, d, 0, 0, 0, 0),
+        $lte: new Date(y, m - 1, d, 23, 59, 59, 999),
+      };
+    }
+  } else if (filters?.month && filters?.year) {
     query.date = {
       $gte: startOfMonth(filters.year, filters.month),
       $lte: endOfMonth(filters.year, filters.month),
@@ -152,6 +168,7 @@ export async function createTransaction(data: {
     revalidatePath("/");
     revalidatePath("/transactions");
     revalidatePath("/accounts");
+    revalidatePath("/monthly-balances");
 
     return serializeDocument(transaction.toObject());
   } catch (error) {
@@ -281,6 +298,7 @@ export async function updateTransaction(
     revalidatePath("/");
     revalidatePath("/transactions");
     revalidatePath("/accounts");
+    revalidatePath("/monthly-balances");
     return serializeDocument(updated?.toObject());
   } catch (error) {
     await session.abortTransaction();
@@ -341,6 +359,7 @@ export async function deleteTransaction(id: string) {
     revalidatePath("/");
     revalidatePath("/transactions");
     revalidatePath("/accounts");
+    revalidatePath("/monthly-balances");
     return { success: true };
   } catch (error) {
     await session.abortTransaction();
@@ -673,6 +692,259 @@ export async function getMonthlyBreakdown(year: number, month: number) {
     merchantBreakdown: Object.values(merchantMap).sort((a, b) => b.amount - a.amount),
     refundMerchantBreakdown: Object.values(refundMerchantMap).sort((a, b) => b.amount - a.amount),
     transactions: txs,
+  });
+}
+
+const STATEMENT_MIN_YEAR = 2027;
+const STATEMENT_MIN_MONTH = 1;
+
+function roundAmount(value: number): number {
+  const rounded = Math.round((value + Number.EPSILON) * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function compareYearMonth(y1: number, m1: number, y2: number, m2: number): number {
+  if (y1 !== y2) return y1 - y2;
+  return m1 - m2;
+}
+
+function getAccountTransactionDelta(
+  tx: {
+    amount: number;
+    type: string;
+    accountId?: unknown;
+    toAccountId?: unknown;
+  },
+  accountId: string,
+): { inflow: number; outflow: number; touched: boolean } {
+  let inflow = 0;
+  let outflow = 0;
+  let touched = false;
+  const fromId = tx.accountId ? String(tx.accountId) : "";
+  const toId = tx.toAccountId ? String(tx.toAccountId) : "";
+
+  if (fromId === accountId) {
+    if (tx.type === "expense" || tx.type === "investment" || tx.type === "loan") {
+      outflow += tx.amount;
+      touched = true;
+    } else if (tx.type === "income" || tx.type === "refund" || tx.type === "repayment") {
+      inflow += tx.amount;
+      touched = true;
+    } else if (tx.type === "transfer" && toId) {
+      outflow += tx.amount;
+      touched = true;
+    }
+  }
+
+  if (tx.type === "transfer" && toId === accountId) {
+    inflow += tx.amount;
+    touched = true;
+  }
+
+  return { inflow, outflow, touched };
+}
+
+export async function getMonthlyAccountStatements(year?: number, month?: number) {
+  const { userId } = await auth();
+  if (!userId) throw new Error("Unauthorized");
+  await connectToDatabase();
+
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  const defaultIsBeforeStart =
+    compareYearMonth(currentYear, currentMonth, STATEMENT_MIN_YEAR, STATEMENT_MIN_MONTH) < 0;
+  let targetYear = year ?? (defaultIsBeforeStart ? STATEMENT_MIN_YEAR : currentYear);
+  let targetMonth = month ?? (defaultIsBeforeStart ? STATEMENT_MIN_MONTH : currentMonth);
+
+  if (targetMonth < 1 || targetMonth > 12) {
+    targetYear = STATEMENT_MIN_YEAR;
+    targetMonth = STATEMENT_MIN_MONTH;
+  }
+  if (compareYearMonth(targetYear, targetMonth, STATEMENT_MIN_YEAR, STATEMENT_MIN_MONTH) < 0) {
+    targetYear = STATEMENT_MIN_YEAR;
+    targetMonth = STATEMENT_MIN_MONTH;
+  }
+
+  const trackingStart = startOfMonth(STATEMENT_MIN_YEAR, STATEMENT_MIN_MONTH);
+  const selectedStart = startOfMonth(targetYear, targetMonth);
+  const selectedEnd = endOfMonth(targetYear, targetMonth);
+  const isFutureMonth =
+    compareYearMonth(targetYear, targetMonth, currentYear, currentMonth) > 0;
+  const hasTrackingStarted =
+    compareYearMonth(currentYear, currentMonth, STATEMENT_MIN_YEAR, STATEMENT_MIN_MONTH) >= 0;
+
+  if (!hasTrackingStarted) {
+    return serializeDocument({
+      year: targetYear,
+      month: targetMonth,
+      currentYear,
+      currentMonth,
+      minYear: STATEMENT_MIN_YEAR,
+      minMonth: STATEMENT_MIN_MONTH,
+      isFutureMonth: true,
+      hasTrackingStarted: false,
+      totals: null,
+      accounts: [],
+      timelineAccounts: [],
+      timelineMonths: [],
+    });
+  }
+
+  const [accounts, txs] = await Promise.all([
+    Account.find({ userId }).sort({ isDefault: -1, createdAt: 1 }).lean(),
+    Transaction.find({ userId, date: { $gte: trackingStart } })
+      .select("amount type date accountId toAccountId")
+      .lean(),
+  ]);
+
+  const txBuckets = new Map<string, typeof txs>();
+  for (const tx of txs) {
+    const d = new Date(tx.date);
+    const ty = d.getFullYear();
+    const tm = d.getMonth() + 1;
+    if (
+      compareYearMonth(ty, tm, STATEMENT_MIN_YEAR, STATEMENT_MIN_MONTH) >= 0 &&
+      compareYearMonth(ty, tm, currentYear, currentMonth) <= 0
+    ) {
+      const key = `${ty}-${tm}`;
+      const bucket = txBuckets.get(key);
+      if (bucket) bucket.push(tx);
+      else txBuckets.set(key, [tx]);
+    }
+  }
+
+  const timelineMonths: { year: number; month: number; label: string; shortLabel: string }[] = [];
+  let cursorY = STATEMENT_MIN_YEAR;
+  let cursorM = STATEMENT_MIN_MONTH;
+  while (compareYearMonth(cursorY, cursorM, currentYear, currentMonth) <= 0) {
+    const dateRef = new Date(cursorY, cursorM - 1, 1);
+    timelineMonths.push({
+      year: cursorY,
+      month: cursorM,
+      label: dateRef.toLocaleString("en-IN", { month: "long", year: "numeric" }),
+      shortLabel: dateRef.toLocaleString("en-IN", { month: "short", year: "numeric" }),
+    });
+    cursorM += 1;
+    if (cursorM > 12) {
+      cursorM = 1;
+      cursorY += 1;
+    }
+  }
+
+  const timelineAccounts = accounts.map((acc) => {
+    const accId = String(acc._id);
+    let netFromTrackingStart = 0;
+    let netFromSelectedStart = 0;
+    let selectedInflows = 0;
+    let selectedOutflows = 0;
+    let selectedTxCount = 0;
+
+    for (const tx of txs) {
+      const txDate = new Date(tx.date);
+      if (txDate < trackingStart) continue;
+      const { inflow, outflow, touched } = getAccountTransactionDelta(tx, accId);
+      if (!touched) continue;
+
+      const delta = inflow - outflow;
+      netFromTrackingStart += delta;
+
+      if (!isFutureMonth && txDate >= selectedStart) {
+        netFromSelectedStart += delta;
+        if (txDate <= selectedEnd) {
+          selectedInflows += inflow;
+          selectedOutflows += outflow;
+          selectedTxCount += 1;
+        }
+      }
+    }
+
+    const startingBalance = isFutureMonth ? 0 : roundAmount(acc.balance - netFromSelectedStart);
+    const inflows = isFutureMonth ? 0 : roundAmount(selectedInflows);
+    const outflows = isFutureMonth ? 0 : roundAmount(selectedOutflows);
+    const netChange = isFutureMonth ? 0 : roundAmount(inflows - outflows);
+    const endingBalance = isFutureMonth ? 0 : roundAmount(startingBalance + netChange);
+
+    let runningBalance = roundAmount(acc.balance - netFromTrackingStart);
+    const history = timelineMonths.map((m) => {
+      const monthTxs = txBuckets.get(`${m.year}-${m.month}`) ?? [];
+      let mInflows = 0;
+      let mOutflows = 0;
+      let mTxCount = 0;
+      for (const tx of monthTxs) {
+        const { inflow, outflow, touched } = getAccountTransactionDelta(tx, accId);
+        if (!touched) continue;
+        mInflows += inflow;
+        mOutflows += outflow;
+        mTxCount += 1;
+      }
+      const mStart = roundAmount(runningBalance);
+      const rInflows = roundAmount(mInflows);
+      const rOutflows = roundAmount(mOutflows);
+      const mNet = roundAmount(rInflows - rOutflows);
+      const mEnd = roundAmount(mStart + mNet);
+      runningBalance = mEnd;
+
+      return {
+        year: m.year,
+        month: m.month,
+        label: m.label,
+        shortLabel: m.shortLabel,
+        startingBalance: mStart,
+        inflows: rInflows,
+        outflows: rOutflows,
+        netChange: mNet,
+        endingBalance: mEnd,
+        transactionCount: mTxCount,
+      };
+    });
+
+    return {
+      _id: accId,
+      name: acc.name,
+      type: acc.type,
+      color: acc.color,
+      isDefault: Boolean(acc.isDefault),
+      currentBalance: roundAmount(acc.balance),
+      startingBalance,
+      inflows,
+      outflows,
+      netChange,
+      endingBalance,
+      transactionCount: selectedTxCount,
+      history,
+    };
+  });
+
+  const accountStatements = isFutureMonth ? [] : timelineAccounts;
+
+  const totals = isFutureMonth
+    ? null
+    : accountStatements.reduce(
+        (acc, item) => ({
+          startingBalance: roundAmount(acc.startingBalance + item.startingBalance),
+          inflows: roundAmount(acc.inflows + item.inflows),
+          outflows: roundAmount(acc.outflows + item.outflows),
+          netChange: roundAmount(acc.netChange + item.netChange),
+          endingBalance: roundAmount(acc.endingBalance + item.endingBalance),
+        }),
+        { startingBalance: 0, inflows: 0, outflows: 0, netChange: 0, endingBalance: 0 },
+      );
+
+  return serializeDocument({
+    year: targetYear,
+    month: targetMonth,
+    currentYear,
+    currentMonth,
+    minYear: STATEMENT_MIN_YEAR,
+    minMonth: STATEMENT_MIN_MONTH,
+    isFutureMonth,
+    hasTrackingStarted: true,
+    totals,
+    accounts: accountStatements,
+    timelineAccounts,
+    timelineMonths,
   });
 }
 

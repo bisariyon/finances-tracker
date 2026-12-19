@@ -10,7 +10,7 @@ import {
 import { formatCurrency, formatDate, cn } from '@/lib/utils';
 import { TRANSACTION_TYPES } from '@/lib/constants';
 import { toast } from 'sonner';
-import { Plus, Search, Pencil, Trash2, X, ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, X, ChevronLeft, ChevronRight, LoaderCircle, Calendar as CalendarIcon } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -74,6 +74,7 @@ export default function TransactionsClient({
   const [filterType, setFilterType] = useState('');
   const [filterAccount, setFilterAccount] = useState('');
   const [filterCategory, setFilterCategory] = useState('');
+  const [filterDate, setFilterDate] = useState('');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<TransactionRow | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -142,9 +143,19 @@ export default function TransactionsClient({
   }, [selectedTxDetails]);
 
   // ── Loaders ────────────────────────────────────────────────────────────────
-  async function load(p: number, s: string, fType: string, fAcc: string, fCat: string) {
+  function getLocalDayRange(dateStr: string) {
+    if (!dateStr) return {};
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return {};
+    const start = new Date(y, m - 1, d, 0, 0, 0, 0);
+    const end = new Date(y, m - 1, d, 23, 59, 59, 999);
+    return { startDate: start.toISOString(), endDate: end.toISOString() };
+  }
+
+  async function load(p: number, s: string, fType: string, fAcc: string, fCat: string, fDate: string) {
     setIsLoading(true);
     try {
+      const dayRange = getLocalDayRange(fDate);
       const res = await getTransactions({
         page: p,
         limit,
@@ -152,6 +163,8 @@ export default function TransactionsClient({
         type: fType || undefined,
         accountId: fAcc || undefined,
         categoryId: fCat || undefined,
+        date: fDate || undefined,
+        ...dayRange,
       });
       setTransactions(res.transactions as TransactionRow[]);
       setTotal(res.total);
@@ -170,6 +183,7 @@ export default function TransactionsClient({
         filterType,
         filterAccount,
         filterCategory,
+        filterDate,
       );
     } finally {
       setLoadingDirection(null);
@@ -276,7 +290,7 @@ export default function TransactionsClient({
           toast.success('Transaction added!');
         }
         setOpen(false);
-        await load(page, search, filterType, filterAccount, filterCategory);
+        await load(page, search, filterType, filterAccount, filterCategory, filterDate);
       } catch (e: unknown) {
         toast.error(e instanceof Error ? e.message : 'Something went wrong');
       }
@@ -289,19 +303,20 @@ export default function TransactionsClient({
       try {
         await deleteTransaction(id);
         toast.success('Deleted');
-        await load(page, search, filterType, filterAccount, filterCategory);
+        await load(page, search, filterType, filterAccount, filterCategory, filterDate);
       } catch {
         toast.error('Delete failed');
       }
     });
   }
 
-  async function applyFilter(type?: string, acc?: string, cat?: string) {
+  async function applyFilter(type?: string, acc?: string, cat?: string, date?: string) {
     const t = type ?? filterType;
     const a = acc ?? filterAccount;
     const c = cat ?? filterCategory;
-    setFilterType(t); setFilterAccount(a); setFilterCategory(c);
-    await load(1, search, t, a, c);
+    const d = date ?? filterDate;
+    setFilterType(t); setFilterAccount(a); setFilterCategory(c); setFilterDate(d);
+    await load(1, search, t, a, c, d);
   }
 
   const { onChange: handleFormMerchantChange, ...merchantRegisterProps } = register('merchantName');
@@ -353,13 +368,24 @@ export default function TransactionsClient({
             className="w-full pl-8 pr-3 py-2 bg-white/5 border border-white/10 rounded-xl text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-violet-500/50"
             placeholder="Search transactions..."
             value={search}
-            onChange={(e) => { setSearch(e.target.value); load(1, e.target.value, filterType, filterAccount, filterCategory); }}
+            onChange={(e) => { setSearch(e.target.value); load(1, e.target.value, filterType, filterAccount, filterCategory, filterDate); }}
+          />
+        </div>
+        <div className="relative flex items-center">
+          <CalendarIcon size={14} className="absolute left-3 text-white/40 pointer-events-none" />
+          <input
+            type="date"
+            aria-label="Filter by date"
+            title="Filter by date"
+            value={filterDate}
+            onChange={(e) => applyFilter(undefined, undefined, undefined, e.target.value)}
+            className="pl-8 pr-3 py-2 bg-white/5 border border-white/10 rounded-xl text-sm text-white/70 focus:outline-none focus:border-violet-500/50 scheme-dark"
           />
         </div>
         <select
           className="px-3 py-2 bg-white/5 border border-white/10 rounded-xl text-sm text-white/70 focus:outline-none focus:border-violet-500/50"
           value={filterType}
-          onChange={(e) => applyFilter(e.target.value, undefined, undefined)}
+          onChange={(e) => applyFilter(e.target.value, undefined, undefined, undefined)}
         >
           <option value="">All Types</option>
           {TRANSACTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
@@ -367,7 +393,7 @@ export default function TransactionsClient({
         <select
           className="px-3 py-2 bg-white/5 border border-white/10 rounded-xl text-sm text-white/70 focus:outline-none focus:border-violet-500/50"
           value={filterAccount}
-          onChange={(e) => applyFilter(undefined, e.target.value, undefined)}
+          onChange={(e) => applyFilter(undefined, e.target.value, undefined, undefined)}
         >
           <option value="">All Accounts</option>
           {accounts.map((a) => <option key={a._id} value={a._id}>{a.name}</option>)}
@@ -375,14 +401,14 @@ export default function TransactionsClient({
         <select
           className="px-3 py-2 bg-white/5 border border-white/10 rounded-xl text-sm text-white/70 focus:outline-none focus:border-violet-500/50"
           value={filterCategory}
-          onChange={(e) => applyFilter(undefined, undefined, e.target.value)}
+          onChange={(e) => applyFilter(undefined, undefined, e.target.value, undefined)}
         >
           <option value="">All Categories</option>
           {categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
         </select>
-        {(filterType || filterAccount || filterCategory || search) && (
+        {(filterType || filterAccount || filterCategory || filterDate || search) && (
           <button
-            onClick={() => { setSearch(''); setFilterType(''); setFilterAccount(''); setFilterCategory(''); load(1, '', '', '', ''); }}
+            onClick={() => { setSearch(''); setFilterType(''); setFilterAccount(''); setFilterCategory(''); setFilterDate(''); load(1, '', '', '', '', ''); }}
             className="px-3 py-2 text-xs text-white/50 hover:text-white flex items-center gap-1 border border-white/10 rounded-xl hover:bg-white/5"
           >
             <X size={12} /> Clear
@@ -415,7 +441,9 @@ export default function TransactionsClient({
               ) : transactions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-16 text-white/30 text-sm">
-                    No transactions found. Add your first one!
+                    {filterType || filterAccount || filterCategory || filterDate || search
+                      ? 'No transactions match the selected filters.'
+                      : 'No transactions found. Add your first one!'}
                   </td>
                 </tr>
               ) : (

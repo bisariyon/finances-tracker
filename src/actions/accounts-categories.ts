@@ -60,6 +60,7 @@ export async function createAccount(data: {
   const account = await Account.create({ ...data, userId });
   revalidatePath("/");
   revalidatePath("/accounts");
+  revalidatePath("/monthly-balances");
   return serializeDocument(account.toObject());
 }
 
@@ -114,6 +115,7 @@ export async function updateAccount(
     revalidatePath("/");
     revalidatePath("/accounts");
     revalidatePath("/transactions");
+    revalidatePath("/monthly-balances");
 
     return serializeDocument(updated);
   } catch (error) {
@@ -138,6 +140,7 @@ export async function setDefaultAccount(id: string) {
   );
   if (!updated) throw new Error('Account not found');
   revalidatePath("/accounts");
+  revalidatePath("/monthly-balances");
   return { success: true };
 }
 
@@ -148,6 +151,7 @@ export async function deleteAccount(id: string) {
   await Account.findOneAndDelete({ _id: id, userId });
   revalidatePath("/");
   revalidatePath("/accounts");
+  revalidatePath("/monthly-balances");
   return { success: true };
 }
 

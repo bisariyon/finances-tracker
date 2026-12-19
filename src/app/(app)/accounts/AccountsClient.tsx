@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AccountSchema, type AccountInput } from '@/lib/validations';
@@ -9,7 +10,7 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { ACCOUNT_TYPES, ACCOUNT_COLORS } from '@/lib/constants';
 import { toast } from 'sonner';
 import { createTransaction } from '@/actions/transactions';
-import { Plus, Pencil, Trash2, ArrowLeftRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, ArrowLeftRight, CalendarRange } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -182,7 +183,13 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
           <h1 className="text-2xl font-bold text-white">Accounts</h1>
           <p className="text-white/50 text-sm mt-0.5">Manage your financial accounts</p>
         </div>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2 shrink-0">
+          <Link
+            href="/monthly-balances"
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <CalendarRange size={14} /> Monthly Balances
+          </Link>
           {accounts.length >= 2 && (
             <Button onClick={openTransfer} variant="outline" className="bg-white/5 border-white/10 text-white/70 hover:text-white hover:bg-white/10 gap-2">
               <ArrowLeftRight size={14} /> Transfer

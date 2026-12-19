@@ -2,7 +2,6 @@ export const ACCOUNT_TYPES = [
   { value: "bank", label: "Bank Account" },
   { value: "wallet", label: "Wallet" },
   { value: "cash", label: "Cash" },
-  { value: "credit_card", label: "Credit Card" },
   { value: "meal_card", label: "Meal Card" },
   { value: "investment", label: "Investment" },
 ] as const;
