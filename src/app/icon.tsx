@@ -13,13 +13,36 @@ export default function Icon() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#8b5cf6',
-          color: 'white',
-          fontSize: 256,
-          borderRadius: '128px',
+          background: '#ffffff',
+          borderRadius: '112px',
+          border: '10px solid #e5e7eb',
         }}
       >
-        ₹
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <div
+            style={{
+              width: 220,
+              height: 220,
+              borderRadius: '9999px',
+              background: '#00b386',
+              marginRight: -58,
+            }}
+          />
+          <div
+            style={{
+              width: 196,
+              height: 196,
+              borderRadius: '9999px',
+              background: 'rgba(83, 103, 255, 0.92)',
+            }}
+          />
+        </div>
       </div>
     ),
     { ...size }

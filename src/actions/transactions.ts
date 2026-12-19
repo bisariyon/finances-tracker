@@ -4,6 +4,7 @@ import { auth } from "@clerk/nextjs/server";
 import connectToDatabase from "@/lib/mongoose";
 import { Transaction } from "@/models/Transaction";
 import { Account } from "@/models/Account";
+import { Merchant } from "@/models/Merchant";
 import "@/models/Category";
 import { incrementMerchantUsage } from "./merchants";
 import { serializeDocument, startOfMonth, endOfMonth } from "@/lib/utils";
@@ -171,6 +172,131 @@ export async function createTransaction(data: {
     revalidatePath("/monthly-balances");
 
     return serializeDocument(transaction.toObject());
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+}
+
+export type BatchTransactionInput = {
+  amount: number;
+  type: string;
+  date: string;
+  accountId: string;
+  toAccountId?: string;
+  categoryId?: string;
+  merchantId?: string;
+  merchantName?: string;
+  tags?: string[];
+  notes?: string;
+};
+
+export async function createTransactionsBatch(items: BatchTransactionInput[]) {
+  const { userId } = await auth();
+  if (!userId) throw new Error("Unauthorized");
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error("No transactions to save");
+  }
+  if (items.length > 200) {
+    throw new Error("Maximum 200 transactions per batch");
+  }
+
+  await connectToDatabase();
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const accountDeltas = new Map<string, number>();
+    const merchantCounts = new Map<string, number>();
+
+    const addDelta = (accId: string, delta: number) => {
+      accountDeltas.set(accId, (accountDeltas.get(accId) ?? 0) + delta);
+    };
+
+    const docs = items.map((item) => {
+      if (!item.amount || item.amount <= 0) {
+        throw new Error("All transactions must have a positive amount");
+      }
+      if (!item.accountId || !item.date) {
+        throw new Error("Account and date are required for all transactions");
+      }
+
+      if (
+        item.type === "expense" ||
+        item.type === "investment" ||
+        item.type === "loan"
+      ) {
+        addDelta(item.accountId, -item.amount);
+      } else if (
+        item.type === "income" ||
+        item.type === "refund" ||
+        item.type === "repayment"
+      ) {
+        addDelta(item.accountId, item.amount);
+      } else if (item.type === "transfer" && item.toAccountId) {
+        addDelta(item.accountId, -item.amount);
+        addDelta(item.toAccountId, item.amount);
+      }
+
+      if (item.merchantId) {
+        merchantCounts.set(
+          item.merchantId,
+          (merchantCounts.get(item.merchantId) ?? 0) + 1,
+        );
+      }
+
+      return {
+        userId,
+        amount: item.amount,
+        type: item.type,
+        date: new Date(item.date),
+        accountId: new mongoose.Types.ObjectId(item.accountId),
+        toAccountId: item.toAccountId
+          ? new mongoose.Types.ObjectId(item.toAccountId)
+          : undefined,
+        categoryId: item.categoryId
+          ? new mongoose.Types.ObjectId(item.categoryId)
+          : undefined,
+        merchantId: item.merchantId
+          ? new mongoose.Types.ObjectId(item.merchantId)
+          : undefined,
+        merchantName: item.merchantName?.trim() || undefined,
+        tags: item.tags ?? [],
+        notes: item.notes?.trim() || undefined,
+      };
+    });
+
+    await Transaction.insertMany(docs, { session });
+
+    for (const [accId, delta] of accountDeltas.entries()) {
+      if (delta !== 0) {
+        await Account.findOneAndUpdate(
+          { _id: accId, userId },
+          { $inc: { balance: delta } },
+          { session },
+        );
+      }
+    }
+
+    await session.commitTransaction();
+
+    for (const [mId, count] of merchantCounts.entries()) {
+      await Merchant.findOneAndUpdate(
+        { _id: mId, userId },
+        { $inc: { usageCount: count }, $set: { lastUsedAt: new Date() } },
+      ).catch(() => {});
+    }
+
+    revalidatePath("/");
+    revalidatePath("/dashboard");
+    revalidatePath("/transactions");
+    revalidatePath("/accounts");
+    revalidatePath("/analytics");
+    revalidatePath("/monthly-balances");
+
+    return { insertedCount: docs.length };
   } catch (error) {
     await session.abortTransaction();
     throw error;

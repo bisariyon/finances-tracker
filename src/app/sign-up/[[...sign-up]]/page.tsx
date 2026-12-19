@@ -1,27 +1,22 @@
 import { SignUp } from '@clerk/nextjs';
-import { dark, } from '@clerk/ui/themes';
 
 export default function SignUpPage() {
   return (
-    <div
-      className="min-h-screen flex items-center justify-center"
-      style={{ background: 'radial-gradient(ellipse at 60% 20%, #1e1040 0%, #0d0d1a 70%)' }}
-    >
+    <div className="min-h-screen flex items-center justify-center bg-[#f7f8fa]">
       <div className="w-full max-w-md px-4">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-violet-500/20 border border-violet-500/30 text-3xl mb-4">
+          <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#00b386]/10 border border-[#00b386]/25 text-[#00b386] font-bold text-xl mb-4">
             ₹
           </div>
-          <h1 className="text-3xl font-bold text-white">Fintrack</h1>
-          <p className="text-white/50 text-sm mt-2">Start tracking your finances today</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#181a20]">Fintrack</h1>
+          <p className="text-[#5e6472] text-sm mt-1.5">Start tracking your finances cleanly</p>
         </div>
         <SignUp
           appearance={{
-            theme: dark,
             variables: {
-              colorPrimary: '#8b5cf6',
-              colorBackground: '#141427',
-              colorInput: '#1f1f35',
+              colorPrimary: '#00b386',
+              colorBackground: '#ffffff',
+              colorInput: '#f7f8fa',
               borderRadius: '12px',
             },
           }}

@@ -2,24 +2,34 @@
 
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AccountSchema, type AccountInput } from '@/lib/validations';
-import { createAccount, updateAccount, deleteAccount, setDefaultAccount } from '@/actions/accounts-categories';
+import {
+  createAccount,
+  updateAccount,
+  deleteAccount,
+  setDefaultAccount,
+} from '@/actions/accounts-categories';
 import { formatCurrency, cn } from '@/lib/utils';
 import { ACCOUNT_TYPES, ACCOUNT_COLORS } from '@/lib/constants';
 import { toast } from 'sonner';
 import { createTransaction } from '@/actions/transactions';
-import { Plus, Pencil, Trash2, ArrowLeftRight, CalendarRange } from 'lucide-react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Plus, Pencil, Trash2, ArrowLeftRight, CalendarRange, Star } from 'lucide-react';
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { AccountTypeIcon } from '@/components/ui/account-icon';
+import { DatePicker } from '@/components/ui/date-picker';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
-const ACCOUNT_TYPE_ICONS: Record<string, string> = {
-  bank: '🏦', wallet: '👛', cash: '💵', credit_card: '💳', meal_card: '🍽️', investment: '📈',
-};
-
-const DEFAULT_COLOR = '#6366f1';
+const DEFAULT_COLOR = '#00b386';
 
 type AccountData = {
   _id: string;
@@ -30,12 +40,17 @@ type AccountData = {
   isDefault?: boolean;
 };
 
-export default function AccountsClient({ initialAccounts }: { initialAccounts: AccountData[] }) {
+export default function AccountsClient({
+  initialAccounts,
+}: {
+  initialAccounts: AccountData[];
+}) {
   const [accounts, setAccounts] = useState<AccountData[]>(initialAccounts);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AccountData | null>(null);
   const [selectedColor, setSelectedColor] = useState(DEFAULT_COLOR);
   const [isPending, startTransition] = useTransition();
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferData, setTransferData] = useState({
@@ -46,20 +61,24 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
     notes: '',
   });
 
-
-
   const {
     register,
     handleSubmit,
     reset,
     setValue,
+    control,
     formState: { errors },
   } = useForm<AccountInput>({
     resolver: zodResolver(AccountSchema),
     defaultValues: { name: '', type: 'bank', balance: 0, color: DEFAULT_COLOR },
   });
 
+  const watchedType = useWatch({ control, name: 'type' });
+
   const totalBalance = accounts.reduce((s, a) => s + a.balance, 0);
+  const positiveSum = accounts
+    .filter((a) => a.balance > 0)
+    .reduce((s, a) => s + a.balance, 0);
 
   function pickColor(c: string) {
     setSelectedColor(c);
@@ -85,10 +104,12 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
     setOpen(true);
   }
 
-  function openTransfer() {
+  function openTransfer(fromId?: string) {
+    const firstId = fromId || accounts[0]?._id || '';
+    const secondAcc = accounts.find((a) => a._id !== firstId);
     setTransferData({
-      fromAccountId: accounts[0]?._id || '',
-      toAccountId: accounts.length > 1 ? accounts[1]._id : '',
+      fromAccountId: firstId,
+      toAccountId: secondAcc?._id || '',
       amount: '',
       date: new Date().toISOString().split('T')[0],
       notes: '',
@@ -123,6 +144,17 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
           tags: [],
           notes: transferData.notes,
         });
+        setAccounts((prev) =>
+          prev.map((a) => {
+            if (a._id === transferData.fromAccountId) {
+              return { ...a, balance: a.balance - amt };
+            }
+            if (a._id === transferData.toAccountId) {
+              return { ...a, balance: a.balance + amt };
+            }
+            return a;
+          }),
+        );
         toast.success('Transfer successful!');
         setTransferOpen(false);
       } catch (e: unknown) {
@@ -135,11 +167,13 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
     startTransition(async () => {
       try {
         if (editing) {
-          const updated = await updateAccount(editing._id, values) as unknown as AccountData;
-          setAccounts((prev) => prev.map((a) => (a._id === editing._id ? { ...a, ...updated } : a)));
+          const updated = (await updateAccount(editing._id, values)) as unknown as AccountData;
+          setAccounts((prev) =>
+            prev.map((a) => (a._id === editing._id ? { ...a, ...updated } : a)),
+          );
           toast.success('Account updated!');
         } else {
-          const created = await createAccount(values) as unknown as AccountData;
+          const created = (await createAccount(values)) as unknown as AccountData;
           setAccounts((prev) => [...prev, created]);
           toast.success('Account created!');
         }
@@ -151,24 +185,25 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
   }
 
   async function handleSetDefault(id: string) {
-    const previous = accounts; // snapshot for rollback
-    // optimistic update first
+    const previous = accounts;
     setAccounts((prev) => prev.map((a) => ({ ...a, isDefault: a._id === id })));
     try {
       await setDefaultAccount(id);
-      toast.success('Default account updated');
+      toast.success('Primary account updated');
     } catch {
-      setAccounts(previous); // full rollback
-      toast.error('Failed to set default');
+      setAccounts(previous);
+      toast.error('Failed to set primary account');
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm('Delete this account? All transactions will remain.')) return;
+  function confirmDeleteAccount() {
+    if (!deleteTargetId) return;
+    const id = deleteTargetId;
     startTransition(async () => {
       try {
         await deleteAccount(id);
         setAccounts((prev) => prev.filter((a) => a._id !== id));
+        setDeleteTargetId(null);
         toast.success('Account deleted');
       } catch {
         toast.error('Delete failed');
@@ -178,198 +213,299 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between flex-wrap gap-3">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Accounts</h1>
-          <p className="text-white/50 text-sm mt-0.5">Manage your financial accounts</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#181a20]">
+            Accounts
+          </h1>
+          <p className="text-[#6b7280] text-xs mt-0.5">
+            Balances, net worth split, and internal transfers
+          </p>
         </div>
+
         <div className="flex flex-wrap gap-2 shrink-0">
           <Link
             href="/monthly-balances"
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/10 transition-colors"
+            className="inline-flex items-center gap-2 px-4 h-9 rounded-full text-xs font-medium bg-white border border-[#e5e7eb] text-[#374151] hover:bg-[#f3f4f6] transition-colors"
           >
-            <CalendarRange size={14} /> Monthly Balances
+            <CalendarRange size={14} className="text-[#009e76]" /> Statements
           </Link>
           {accounts.length >= 2 && (
-            <Button onClick={openTransfer} variant="outline" className="bg-white/5 border-white/10 text-white/70 hover:text-white hover:bg-white/10 gap-2">
+            <Button
+              onClick={() => openTransfer()}
+              variant="outline"
+              className="h-9 px-4 rounded-full text-xs font-medium bg-white border-[#e5e7eb] text-[#374151] hover:bg-[#f3f4f6] gap-1.5 cursor-pointer"
+            >
               <ArrowLeftRight size={14} /> Transfer
             </Button>
           )}
-          <Button onClick={openCreate} className="bg-violet-500 hover:bg-violet-600 text-white gap-2">
-            <Plus size={16} /> Add Account
+          <Button
+            onClick={openCreate}
+            className="h-9 px-4 rounded-full text-xs font-semibold bg-[#00b386] hover:bg-[#009e76] text-white gap-1.5 cursor-pointer"
+          >
+            <Plus size={15} /> New Account
           </Button>
         </div>
       </div>
 
-      {/* Total Balance Card */}
-      <div className="rounded-2xl bg-linear-to-br from-violet-600/30 to-violet-800/20 border border-violet-500/20 p-6">
-        <p className="text-white/60 text-sm mb-1">Total Net Worth</p>
-        <p className={cn('text-4xl font-bold', totalBalance < 0 ? 'text-rose-400' : 'text-white')}>
-          {formatCurrency(totalBalance)}
-        </p>
-        <p className="text-white/30 text-xs mt-2">{accounts.length} account{accounts.length !== 1 ? 's' : ''}</p>
-      </div>
+      {/* Net Worth & Allocation Bar */}
+      <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="flex items-start justify-between flex-wrap gap-4">
+          <div>
+            <p className="text-xs font-medium text-[#6b7280]">Combined Net Worth</p>
+            <p
+              className={cn(
+                'text-3xl font-semibold tracking-tight tabular-nums mt-1',
+                totalBalance < 0 ? 'text-[#df473c]' : 'text-[#181a20]',
+              )}
+            >
+              {formatCurrency(totalBalance)}
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-full text-xs font-medium bg-[#f3f4f6] text-[#5e6472] tabular-nums">
+            {accounts.length} account{accounts.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+
+        {positiveSum > 0 && (
+          <div className="mt-5 pt-4 border-t border-[#f0f2f5]">
+            <div className="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-[#f3f4f6]">
+              {accounts
+                .filter((a) => a.balance > 0)
+                .map((acc) => (
+                  <div
+                    key={acc._id}
+                    style={{
+                      width: `${(acc.balance / positiveSum) * 100}%`,
+                      background: acc.color,
+                    }}
+                  />
+                ))}
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3">
+              {accounts
+                .filter((a) => a.balance > 0)
+                .map((acc) => (
+                  <span
+                    key={acc._id}
+                    className="inline-flex items-center gap-1.5 text-[11px] text-[#5e6472] tabular-nums"
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ background: acc.color }}
+                    />
+                    {acc.name} ({Math.round((acc.balance / positiveSum) * 100)}%)
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Accounts Grid */}
       {accounts.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-(--card-bg) p-16 text-center">
-          <p className="text-4xl mb-3">🏦</p>
-          <p className="text-white/50 text-sm">No accounts yet. Add your first account to get started.</p>
+        <div className="rounded-2xl border border-[#e5e7eb] bg-white p-16 text-center space-y-3 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <p className="text-[#6b7280] text-sm">
+            No accounts yet. Add your first account to get started.
+          </p>
+          <Button
+            onClick={openCreate}
+            className="h-9 px-5 rounded-full text-xs font-semibold bg-[#00b386] hover:bg-[#009e76] text-white cursor-pointer"
+          >
+            Add Account
+          </Button>
         </div>
-      ) : (() => {
-        const defaultAcc = accounts.find((a) => a.isDefault);
-        const others = accounts.filter((a) => !a.isDefault);
-        return (
-          <div className="space-y-4">
-            {/* Default account — hero card */}
-            {defaultAcc && (
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+          {accounts.map((acc) => {
+            const share =
+              positiveSum > 0 && acc.balance > 0
+                ? Math.round((acc.balance / positiveSum) * 100)
+                : 0;
+            return (
               <div
-                className="relative rounded-2xl p-6 overflow-hidden"
-                style={{ background: `linear-gradient(135deg, ${defaultAcc.color}33 0%, ${defaultAcc.color}11 100%)`, border: `1px solid ${defaultAcc.color}50` }}
+                key={acc._id}
+                className="rounded-2xl border border-[#e5e7eb] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:border-[#d1d5db] transition-colors flex flex-col justify-between gap-5"
               >
-                {/* Glow blob */}
-                <div className="absolute -top-8 -right-8 w-32 h-32 rounded-full opacity-20 blur-2xl" style={{ background: defaultAcc.color }} />
-                <div className="relative flex items-start justify-between mb-6">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl" style={{ background: defaultAcc.color + '30' }}>
-                      {ACCOUNT_TYPE_ICONS[defaultAcc.type] || '💰'}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-10 h-10 rounded-full flex items-center justify-center bg-[#f7f8fa] border border-[#e5e7eb] shrink-0"
+                      style={{ color: acc.color }}
+                    >
+                      <AccountTypeIcon type={acc.type} size={17} />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <p className="text-white font-bold text-lg">{defaultAcc.name}</p>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full text-white/80" style={{ background: defaultAcc.color + '50' }}>Default</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-[#181a20] font-semibold text-sm truncate">
+                          {acc.name}
+                        </p>
+                        {acc.isDefault && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#00b386]/10 text-[#008f6b] shrink-0">
+                            <Star size={9} className="fill-current" /> Primary
+                          </span>
+                        )}
                       </div>
-                      <p className="text-white/50 text-xs capitalize">{defaultAcc.type.replace('_', ' ')}</p>
+                      <p className="text-[#8b92a0] text-xs capitalize mt-0.5">
+                        {acc.type.replace('_', ' ')} · {share}% share
+                      </p>
                     </div>
                   </div>
-                  <div className="flex gap-1">
-                    <button onClick={() => openEdit(defaultAcc)} className="p-1.5 rounded-lg hover:bg-white/10 text-white/40 hover:text-violet-400 transition-colors">
+
+                  <div className="flex gap-1 shrink-0">
+                    <button
+                      onClick={() => openEdit(acc)}
+                      aria-label="Edit account"
+                      className="w-7 h-7 rounded-full hover:bg-[#f3f4f6] text-[#8b92a0] hover:text-[#181a20] flex items-center justify-center transition-colors cursor-pointer"
+                    >
                       <Pencil size={13} />
                     </button>
-                    <button onClick={() => handleDelete(defaultAcc._id)} className="p-1.5 rounded-lg hover:bg-white/10 text-white/40 hover:text-rose-400 transition-colors">
+                    <button
+                      onClick={() => setDeleteTargetId(acc._id)}
+                      aria-label="Delete account"
+                      className="w-7 h-7 rounded-full hover:bg-[#f3f4f6] text-[#8b92a0] hover:text-[#df473c] flex items-center justify-center transition-colors cursor-pointer"
+                    >
                       <Trash2 size={13} />
                     </button>
                   </div>
                 </div>
-                <div className="relative">
-                  <p className="text-white/50 text-xs mb-1">Balance</p>
-                  <p className={cn('text-3xl font-bold', defaultAcc.balance < 0 ? 'text-rose-400' : 'text-white')}>
-                    {formatCurrency(defaultAcc.balance)}
+
+                <div>
+                  <p className="text-[11px] text-[#8b92a0] mb-0.5">Current Balance</p>
+                  <p
+                    className={cn(
+                      'text-2xl font-semibold tabular-nums',
+                      acc.balance < 0 ? 'text-[#df473c]' : 'text-[#181a20]',
+                    )}
+                  >
+                    {formatCurrency(acc.balance)}
                   </p>
                 </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-[#f0f2f5]">
+                  {accounts.length >= 2 ? (
+                    <button
+                      type="button"
+                      onClick={() => openTransfer(acc._id)}
+                      className="text-xs font-medium text-[#5e6472] hover:text-[#009e76] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <ArrowLeftRight size={12} /> Send money
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+
+                  {!acc.isDefault && (
+                    <button
+                      type="button"
+                      onClick={() => handleSetDefault(acc._id)}
+                      className="text-xs font-medium text-[#8b92a0] hover:text-[#009e76] transition-colors cursor-pointer"
+                    >
+                      Make primary
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
+            );
+          })}
+        </div>
+      )}
 
-            {/* Non-default accounts grid */}
-            {others.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                {others.map((acc) => (
-                  <div key={acc._id} className="relative rounded-2xl border border-white/10 bg-(--card-bg) p-5 group hover:border-white/20 transition-all">
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl" style={{ background: acc.color + '20' }}>
-                          {ACCOUNT_TYPE_ICONS[acc.type] || '💰'}
-                        </div>
-                        <div>
-                          <p className="text-white font-semibold">{acc.name}</p>
-                          <p className="text-white/40 text-xs capitalize">{acc.type.replace('_', ' ')}</p>
-                        </div>
-                      </div>
-                      <div className="flex gap-1">
-                        <button onClick={() => openEdit(acc)} className="p-1.5 rounded-lg hover:bg-white/10 text-white/40 hover:text-violet-400 transition-colors">
-                          <Pencil size={13} />
-                        </button>
-                        <button onClick={() => handleDelete(acc._id)} className="p-1.5 rounded-lg hover:bg-white/10 text-white/40 hover:text-rose-400 transition-colors">
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex items-end justify-between">
-                      <div>
-                        <p className="text-xs text-white/40 mb-0.5">Balance</p>
-                        <p className={cn('text-2xl font-bold', acc.balance < 0 ? 'text-rose-400' : 'text-white')}>
-                          {formatCurrency(acc.balance)}
-                        </p>
-                      </div>
-                      <div className="flex flex-col items-end gap-2">
-                        <div className="w-2 h-8 rounded-full" style={{ background: acc.color }} />
-                        <button
-                          onClick={() => handleSetDefault(acc._id)}
-                          className="text-[10px] text-white/30 hover:text-violet-400 transition-colors"
-                        >
-                          Set as default
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })()}
+      {/* Slide-Over Add/Edit Account Sheet */}
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>{editing ? 'Edit Account' : 'Create Account'}</SheetTitle>
+            <SheetDescription>
+              {editing
+                ? 'Updating balance logs an automatic adjustment transaction'
+                : 'Add a bank account, wallet, cash, or investment account'}
+            </SheetDescription>
+          </SheetHeader>
 
-
-      {/* Dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md bg-(--card-bg) border-white/10 text-white">
-          <DialogHeader>
-            <DialogTitle className="text-white">{editing ? 'Edit Account' : 'Add Account'}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-            {/* Name */}
+          <form
+            onSubmit={handleSubmit(onSubmit)}
+            className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
+          >
             <div>
-              <label className="text-sm text-white/70 mb-1.5 block">Account Name</label>
+              <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
+                Account Name
+              </label>
               <Input
-                className="bg-white/5 border-white/10 text-white"
+                className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20]"
                 placeholder="e.g. HDFC Savings"
                 {...register('name')}
               />
-              {errors.name && <p className="text-xs text-rose-400 mt-1">{errors.name.message}</p>}
+              {errors.name && (
+                <p className="text-xs text-[#df473c] mt-1">{errors.name.message}</p>
+              )}
             </div>
 
-            {/* Type */}
             <div>
-              <label className="text-sm text-white/70 mb-1.5 block">Account Type</label>
-              <select
-                {...register('type')}
-                className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:border-violet-500/50"
-              >
-                {ACCOUNT_TYPES.map((t) => (
-                  <option key={t.value} value={t.value} className="bg-[#1a1a2e]">{t.label}</option>
-                ))}
-              </select>
-              {errors.type && <p className="text-xs text-rose-400 mt-1">{errors.type.message}</p>}
+              <label className="text-xs font-medium text-[#5e6472] mb-2 block">
+                Account Type
+              </label>
+              <input type="hidden" {...register('type')} />
+              <div className="flex flex-wrap gap-2">
+                {ACCOUNT_TYPES.map((t) => {
+                  const selected = watchedType === t.value;
+                  return (
+                    <button
+                      type="button"
+                      key={t.value}
+                      onClick={() =>
+                        setValue('type', t.value as AccountInput['type'], {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        })
+                      }
+                      className={cn(
+                        'px-3.5 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer',
+                        selected
+                          ? 'bg-[#00b386]/10 border-[#00b386] text-[#008f6b]'
+                          : 'bg-white border-[#e5e7eb] text-[#5e6472] hover:text-[#181a20]',
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {errors.type && (
+                <p className="text-xs text-[#df473c] mt-1">{errors.type.message}</p>
+              )}
             </div>
 
-            {/* Balance */}
             <div>
-              <label className="text-sm text-white/70 mb-1.5 block">
+              <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
                 {editing ? 'Current Balance (₹)' : 'Opening Balance (₹)'}
               </label>
               <Input
                 type="number"
                 step="0.01"
-                className="bg-white/5 border-white/10 text-white"
+                className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20] tabular-nums"
                 {...register('balance', { valueAsNumber: true })}
               />
-              {errors.balance && <p className="text-xs text-rose-400 mt-1">{errors.balance.message}</p>}
+              {errors.balance && (
+                <p className="text-xs text-[#df473c] mt-1">{errors.balance.message}</p>
+              )}
             </div>
 
-            {/* Color — driven by local state to avoid react-hook-form watch() */}
             <div>
-              <label className="text-sm text-white/70 mb-1.5 block">Color</label>
-              {/* hidden input keeps value in form state */}
+              <label className="text-xs font-medium text-[#5e6472] mb-2 block">
+                Color Tag
+              </label>
               <input type="hidden" {...register('color')} />
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 {ACCOUNT_COLORS.map((c) => (
                   <button
                     type="button"
                     key={c}
                     onClick={() => pickColor(c)}
                     className={cn(
-                      'w-7 h-7 rounded-full border-2 transition-transform hover:scale-110',
-                      selectedColor === c ? 'border-white scale-110' : 'border-transparent'
+                      'w-7 h-7 rounded-full border-2 transition-transform hover:scale-110 cursor-pointer',
+                      selectedColor === c ? 'border-[#181a20] scale-110' : 'border-transparent',
                     )}
                     style={{ background: c }}
                   />
@@ -377,106 +513,163 @@ export default function AccountsClient({ initialAccounts }: { initialAccounts: A
               </div>
             </div>
 
-            <Button type="submit" disabled={isPending} className="w-full bg-violet-500 hover:bg-violet-600 text-white">
-              {isPending ? 'Saving...' : editing ? 'Update Account' : 'Create Account'}
-            </Button>
+            <div className="pt-2">
+              <Button
+                type="submit"
+                disabled={isPending}
+                className="w-full h-11 rounded-full bg-[#00b386] hover:bg-[#009e76] text-white font-semibold cursor-pointer"
+              >
+                {isPending
+                  ? 'Saving...'
+                  : editing
+                    ? 'Save Changes'
+                    : 'Create Account'}
+              </Button>
+            </div>
           </form>
-        </DialogContent>
-      </Dialog>
-      {/* Transfer Dialog */}
-      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
-        <DialogContent className="sm:max-w-md bg-(--card-bg) border-white/10 text-white">
-          <DialogHeader>
-            <DialogTitle className="text-white">Transfer Money</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={onTransferSubmit} className="space-y-4">
-            {/* From */}
-            <div>
-              <label className="text-sm text-white/70 mb-1.5 block">From</label>
-              <select
-                value={transferData.fromAccountId}
-                onChange={(e) => setTransferData(p => ({ ...p, fromAccountId: e.target.value }))}
-                className="w-full px-3 py-2.5 bg-white/5 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:border-violet-500/50"
-                required
-              >
-                <option value="">Select account...</option>
-                {accounts.map((a) => (
-                  <option key={a._id} value={a._id} className="bg-[#1a1a2e]">
-                    {a.name} — {formatCurrency(a.balance)}
-                  </option>
-                ))}
-              </select>
-            </div>
+        </SheetContent>
+      </Sheet>
 
-            {/* Arrow indicator */}
-            <div className="flex items-center justify-center">
-              <div className="flex items-center gap-2 text-white/30 text-xs">
-                <div className="h-px w-16 bg-white/10" />
-                <ArrowLeftRight size={14} className="text-violet-400" />
-                <div className="h-px w-16 bg-white/10" />
-              </div>
-            </div>
+      {/* Slide-Over Transfer Sheet */}
+      <Sheet open={transferOpen} onOpenChange={setTransferOpen}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle>Self Transfer</SheetTitle>
+            <SheetDescription>Move funds between your own accounts</SheetDescription>
+          </SheetHeader>
 
-            {/* To */}
-            <div>
-              <label className="text-sm text-white/70 mb-1.5 block">To</label>
-              <select
-                value={transferData.toAccountId}
-                onChange={(e) => setTransferData(p => ({ ...p, toAccountId: e.target.value }))}
-                className="w-full px-3 py-2.5 bg-white/5 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:border-violet-500/50"
-                required
-              >
-                <option value="">Select account...</option>
-                {accounts.map((a) => (
-                  <option key={a._id} value={a._id} className="bg-[#1a1a2e]">
-                    {a.name} — {formatCurrency(a.balance)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-sm text-white/70 mb-1.5 block">Amount (₹)</label>
-                <Input
+          <form
+            onSubmit={onTransferSubmit}
+            className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
+          >
+            <div className="rounded-2xl bg-[#f7f8fa] border border-[#e5e7eb] p-4 text-center">
+              <label className="text-[11px] uppercase tracking-wider text-[#6b7280] font-medium block mb-1">
+                Transfer Amount (INR)
+              </label>
+              <div className="flex items-center justify-center gap-1">
+                <span className="text-2xl font-semibold text-[#6b7280]">₹</span>
+                <input
                   type="number"
                   step="0.01"
                   required
                   min="0.01"
                   value={transferData.amount}
-                  onChange={(e) => setTransferData(p => ({ ...p, amount: e.target.value }))}
-                  className="bg-white/5 border-white/10 text-white"
-                  placeholder="0.00"
-                />
-              </div>
-              <div>
-                <label className="text-sm text-white/70 mb-1.5 block">Date</label>
-                <Input
-                  type="date"
-                  required
-                  value={transferData.date}
-                  onChange={(e) => setTransferData(p => ({ ...p, date: e.target.value }))}
-                  className="bg-white/5 border-white/10 text-white"
+                  onChange={(e) =>
+                    setTransferData((p) => ({ ...p, amount: e.target.value }))
+                  }
+                  placeholder="0"
+                  className="w-44 bg-transparent text-center text-3xl font-semibold text-[#181a20] tabular-nums focus:outline-none placeholder:text-[#9ca3af]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-sm text-white/70 mb-1.5 block">Notes (optional)</label>
-              <Input
-                value={transferData.notes}
-                onChange={(e) => setTransferData(p => ({ ...p, notes: e.target.value }))}
-                className="bg-white/5 border-white/10 text-white"
-                placeholder="e.g. Rent share..."
+              <label className="text-xs font-medium text-[#5e6472] mb-2 block">
+                From Account
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {accounts.map((a) => {
+                  const selected = transferData.fromAccountId === a._id;
+                  return (
+                    <button
+                      type="button"
+                      key={a._id}
+                      onClick={() =>
+                        setTransferData((p) => ({ ...p, fromAccountId: a._id }))
+                      }
+                      className={cn(
+                        'px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer',
+                        selected
+                          ? 'bg-[#00b386]/10 border-[#00b386] text-[#008f6b]'
+                          : 'bg-white border-[#e5e7eb] text-[#5e6472] hover:text-[#181a20]',
+                      )}
+                    >
+                      {a.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-[#5e6472] mb-2 block">
+                To Account
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {accounts.map((a) => {
+                  const selected = transferData.toAccountId === a._id;
+                  return (
+                    <button
+                      type="button"
+                      key={a._id}
+                      onClick={() =>
+                        setTransferData((p) => ({ ...p, toAccountId: a._id }))
+                      }
+                      className={cn(
+                        'px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer',
+                        selected
+                          ? 'bg-[#5367ff]/10 border-[#5367ff] text-[#5367ff]'
+                          : 'bg-white border-[#e5e7eb] text-[#5e6472] hover:text-[#181a20]',
+                      )}
+                    >
+                      {a.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
+                Date
+              </label>
+              <DatePicker
+                ariaLabel="Transfer date"
+                value={transferData.date}
+                onChange={(val) =>
+                  setTransferData((p) => ({ ...p, date: val }))
+                }
               />
             </div>
 
-            <Button type="submit" disabled={isPending} className="w-full bg-violet-500 hover:bg-violet-600 text-white">
-              {isPending ? 'Processing...' : 'Transfer'}
-            </Button>
+            <div>
+              <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
+                Notes (optional)
+              </label>
+              <Input
+                value={transferData.notes}
+                onChange={(e) =>
+                  setTransferData((p) => ({ ...p, notes: e.target.value }))
+                }
+                className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20]"
+                placeholder="e.g. Monthly savings transfer..."
+              />
+            </div>
+
+            <div className="pt-2">
+              <Button
+                type="submit"
+                disabled={isPending}
+                className="w-full h-11 rounded-full bg-[#00b386] hover:bg-[#009e76] text-white font-semibold cursor-pointer"
+              >
+                {isPending ? 'Processing...' : 'Confirm Transfer'}
+              </Button>
+            </div>
           </form>
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
+
+      <ConfirmDialog
+        open={!!deleteTargetId}
+        onOpenChange={(next) => {
+          if (!next) setDeleteTargetId(null);
+        }}
+        title="Delete Account?"
+        description="This removes the account from your list. Existing transactions linked to this account will remain."
+        confirmLabel="Delete Account"
+        isPending={isPending}
+        onConfirm={confirmDeleteAccount}
+      />
     </div>
   );
 }

@@ -1,19 +1,22 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { getDashboardData } from '@/actions/transactions';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, cn } from '@/lib/utils';
 import { MONTHS } from '@/lib/constants';
 import {
-  PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
-  XAxis, YAxis, CartesianGrid, Legend, BarChart, Bar,
+  Tooltip,
+  ResponsiveContainer,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  AreaChart,
+  Area,
 } from 'recharts';
-import {
-  TrendingUp, TrendingDown, Wallet, PiggyBank,
-  ChevronLeft, ChevronRight,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn } from '@/lib/utils';
+import { AccountTypeIcon } from '@/components/ui/account-icon';
 
 type DashboardData = Awaited<ReturnType<typeof getDashboardData>>;
 
@@ -21,19 +24,6 @@ type TooltipPayloadItem = {
   name: string;
   value: number;
   color: string;
-};
-
-type RecentTransaction = {
-  _id: string;
-  amount: number;
-  type: string;
-  date: string;
-  merchantName?: string;
-  categoryId?: { name: string; color: string; icon: string };
-  accountId?: { name: string };
-  toAccountId?: { name: string };
-  notes?: string;
-  tags?: string[];
 };
 
 type AccountSummary = {
@@ -44,26 +34,21 @@ type AccountSummary = {
   color: string;
 };
 
-type MerchantSummary = {
-  name: string;
-  amount: number;
-};
-
-const ACCOUNT_TYPE_ICONS: Record<string, string> = {
-  bank: '🏦', wallet: '👛', cash: '💵', credit_card: '💳', meal_card: '🍽️', investment: '📈',
-};
-
-const CUSTOM_TOOLTIP = ({ active, payload, label }: {
+const CUSTOM_TOOLTIP = ({
+  active,
+  payload,
+  label,
+}: {
   active?: boolean;
   payload?: TooltipPayloadItem[];
   label?: string;
 }) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-(--card-bg) border border-white/10 rounded-xl p-3 shadow-xl text-sm">
-        <p className="text-white/70 mb-2 font-medium">{label}</p>
+      <div className="bg-white border border-[#e5e7eb] rounded-xl px-3.5 py-2.5 shadow-lg text-xs">
+        <p className="text-[#6b7280] mb-1.5 font-medium">{label}</p>
         {payload.map((p, i) => (
-          <p key={i} style={{ color: p.color }} className="font-semibold">
+          <p key={i} style={{ color: p.color }} className="font-semibold tabular-nums">
             {p.name}: {formatCurrency(p.value)}
           </p>
         ))}
@@ -90,8 +75,14 @@ export default function DashboardClient({
   async function navigate(dir: 'prev' | 'next') {
     let m = month + (dir === 'next' ? 1 : -1);
     let y = year;
-    if (m > 12) { m = 1; y++; }
-    if (m < 1) { m = 12; y--; }
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
+    if (m < 1) {
+      m = 12;
+      y--;
+    }
     setLoading(true);
     setMonth(m);
     setYear(y);
@@ -103,274 +94,309 @@ export default function DashboardClient({
     }
   }
 
-  const pieData = data.categoryBreakdown.slice(0, 7).map((c) => ({
-    name: c.name,
-    value: c.amount,
-    color: c.color,
-  }));
+  const savingsRate =
+    data.totalIncome > 0 ? Math.round((data.savings / data.totalIncome) * 100) : 0;
 
-  const statCards = [
-    {
-      label: 'Total Balance',
-      value: data.totalBalance,
-      icon: Wallet,
-      color: 'from-violet-500/20 to-violet-600/10',
-      iconColor: 'text-violet-400',
-      border: 'border-violet-500/20',
-    },
-    {
-      label: 'Income',
-      value: data.totalIncome,
-      icon: TrendingUp,
-      color: 'from-emerald-500/20 to-emerald-600/10',
-      iconColor: 'text-emerald-400',
-      border: 'border-emerald-500/20',
-    },
-    {
-      label: 'Expenses',
-      value: data.totalExpense,
-      icon: TrendingDown,
-      color: 'from-rose-500/20 to-rose-600/10',
-      iconColor: 'text-rose-400',
-      border: 'border-rose-500/20',
-    },
-    {
-      label: 'Savings',
-      value: data.savings,
-      icon: PiggyBank,
-      color: 'from-sky-500/20 to-sky-600/10',
-      iconColor: 'text-sky-400',
-      border: 'border-sky-500/20',
-    },
-  ];
+  const positiveAccountsSum = (data.accounts as unknown as AccountSummary[])
+    .filter((a) => a.balance > 0)
+    .reduce((sum, a) => sum + a.balance, 0);
+
+  const totalCategorySpend = data.categoryBreakdown.reduce((s, c) => s + c.amount, 0);
+  const topFiveCategories = data.categoryBreakdown.slice(0, 5);
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Dashboard</h1>
-          <p className="text-white/50 text-sm mt-0.5">Your financial overview</p>
-        </div>
-        <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5">
-          <button
-            onClick={() => navigate('prev')}
-            className="text-white/60 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/5"
-          >
-            <ChevronLeft size={18} />
-          </button>
-          <span className="text-white font-medium text-sm min-w-30 text-center">
-            {MONTHS[month - 1]} {year}
-          </span>
-          <button
-            onClick={() => navigate('next')}
-            className="text-white/60 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/5"
-          >
-            <ChevronRight size={18} />
-          </button>
-        </div>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {statCards.map((s) => (
-          <div key={s.label} className={cn('rounded-2xl border p-5 bg-linear-to-br', s.color, s.border)}>
-            <div className="flex items-center justify-between mb-4">
-              <span className="text-white/60 text-sm font-medium">{s.label}</span>
-              <span className={cn('p-2 rounded-xl bg-white/5', s.iconColor)}>
-                <s.icon size={18} />
-              </span>
+      {/* Net Worth & Cashflow Curve Card */}
+      <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="flex items-start justify-between flex-wrap gap-4">
+          <div>
+            <p className="text-xs font-medium text-[#6b7280]">Total Net Worth</p>
+            <div className="flex items-baseline gap-3 flex-wrap mt-1">
+              {loading ? (
+                <Skeleton className="h-9 w-44" />
+              ) : (
+                <h1
+                  className={cn(
+                    'text-3xl font-semibold tracking-tight tabular-nums',
+                    data.totalBalance < 0 ? 'text-[#df473c]' : 'text-[#181a20]',
+                  )}
+                >
+                  {formatCurrency(data.totalBalance)}
+                </h1>
+              )}
+              {!loading && (
+                <span
+                  className={cn(
+                    'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium tabular-nums',
+                    data.savings >= 0
+                      ? 'bg-[#00b386]/10 text-[#008f6b]'
+                      : 'bg-[#df473c]/10 text-[#df473c]',
+                  )}
+                >
+                  {data.savings >= 0 ? '+' : ''}
+                  {formatCurrency(data.savings)} ({savingsRate}% saved)
+                </span>
+              )}
             </div>
+          </div>
+
+          <div className="inline-flex items-center gap-1 bg-[#f7f8fa] border border-[#e5e7eb] rounded-full p-1">
+            <button
+              type="button"
+              aria-label="Previous month"
+              onClick={() => navigate('prev')}
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#5e6472] hover:text-[#181a20] hover:bg-white transition-colors cursor-pointer"
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <span className="text-[#181a20] font-medium text-xs px-2.5 tabular-nums">
+              {MONTHS[month - 1]} {year}
+            </span>
+            <button
+              type="button"
+              aria-label="Next month"
+              onClick={() => navigate('next')}
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#5e6472] hover:text-[#181a20] hover:bg-white transition-colors cursor-pointer"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-6 pt-5 border-t border-[#f0f2f5]">
+          <div>
+            <p className="text-xs text-[#6b7280]">Income</p>
             {loading ? (
-              <Skeleton className="h-8 w-32" />
+              <Skeleton className="h-6 w-24 mt-1" />
             ) : (
-              <p className={cn('text-2xl font-bold', s.value < 0 ? 'text-rose-400' : 'text-white')}>
-                {formatCurrency(s.value)}
+              <p className="text-base sm:text-lg font-semibold text-[#009e76] tabular-nums whitespace-nowrap mt-0.5">
+                {`+${formatCurrency(data.totalIncome)}`}
               </p>
             )}
           </div>
-        ))}
-      </div>
-
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
-        {/* Monthly Trend */}
-        <div className="xl:col-span-3 rounded-2xl border border-white/10 bg-(--card-bg) p-5">
-          <h3 className="text-white font-semibold mb-4">Monthly Trend</h3>
-          {loading ? (
-            <Skeleton className="h-64 w-full" />
-          ) : (
-            <ResponsiveContainer width="100%" height={250}>
-              <BarChart data={data.monthlyTrend} barGap={4}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                <XAxis dataKey="month" stroke="rgba(255,255,255,0.3)" fontSize={12} tick={{ fill: 'rgba(255,255,255,0.5)' }} />
-                <YAxis stroke="rgba(255,255,255,0.3)" fontSize={12} tick={{ fill: 'rgba(255,255,255,0.5)' }} tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}k`} />
-                <Tooltip content={<CUSTOM_TOOLTIP />} />
-                <Legend wrapperStyle={{ fontSize: '12px', color: 'rgba(255,255,255,0.5)' }} />
-                <Bar dataKey="income" name="Income" fill="#22c55e" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="expense" name="Expense" fill="#f43f5e" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-        </div>
-
-        {/* Expense Pie */}
-        <div className="xl:col-span-2 rounded-2xl border border-white/10 bg-(--card-bg) p-5">
-          <h3 className="text-white font-semibold mb-4">Expense Breakdown</h3>
-          {loading ? (
-            <Skeleton className="h-64 w-full" />
-          ) : pieData.length === 0 ? (
-            <div className="h-64 flex items-center justify-center text-white/30 text-sm">No expense data</div>
-          ) : (
-            <ResponsiveContainer width="100%" height={250}>
-              <PieChart>
-                <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={3} dataKey="value">
-                  {pieData.map((entry, i) => (
-                    <Cell key={i} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(value: any) => formatCurrency(Number(value))}
-                  contentStyle={{ background: 'var(--card-bg)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px' }}
-                  labelStyle={{ color: 'rgba(255,255,255,0.7)' }}
-                  itemStyle={{ color: 'white' }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          )}
-          {/* Legend */}
-          <div className="space-y-1.5 mt-2">
-            {data.categoryBreakdown.slice(0, 5).map((c) => (
-              <div key={c.name} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: c.color }} />
-                  <span className="text-white/60 truncate max-w-25">{c.name}</span>
-                </div>
-                <span className="text-white/80 font-medium">{formatCurrency(c.amount)}</span>
-              </div>
-            ))}
+          <div className="border-l border-[#f0f2f5] pl-4">
+            <p className="text-xs text-[#6b7280]">Expenses</p>
+            {loading ? (
+              <Skeleton className="h-6 w-24 mt-1" />
+            ) : (
+              <p className="text-base sm:text-lg font-semibold text-[#df473c] tabular-nums whitespace-nowrap mt-0.5">
+                {`-${formatCurrency(data.totalExpense)}`}
+              </p>
+            )}
+          </div>
+          <div className="col-span-2 sm:col-span-1 pt-3 border-t border-[#f0f2f5] sm:pt-0 sm:border-t-0 sm:border-l sm:pl-4">
+            <p className="text-xs text-[#6b7280]">Net Cashflow</p>
+            {loading ? (
+              <Skeleton className="h-6 w-24 mt-1" />
+            ) : (
+              <p
+                className={cn(
+                  'text-base sm:text-lg font-semibold tabular-nums whitespace-nowrap mt-0.5',
+                  data.savings >= 0 ? 'text-[#181a20]' : 'text-[#df473c]',
+                )}
+              >
+                {`${data.savings >= 0 ? '+' : ''}${formatCurrency(data.savings)}`}
+              </p>
+            )}
           </div>
         </div>
-      </div>
 
-      {/* Bottom Row */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        {/* Recent Transactions */}
-        <div className="xl:col-span-2 rounded-2xl border border-white/10 bg-(--card-bg) p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-white font-semibold">Recent Transactions</h3>
-            <a href="/transactions" className="text-violet-400 text-sm hover:text-violet-300 transition-colors">View all →</a>
-          </div>
-          {loading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
+        <div className="mt-6">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-medium text-[#5e6472]">
+              6-Month Cashflow Trend
+            </span>
+            <div className="flex items-center gap-4 text-[11px] text-[#5e6472]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#00b386]" /> Income
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#df473c]" /> Expense
+              </span>
             </div>
-          ) : data.recentTransactions.length === 0 ? (
-            <div className="py-12 text-center text-white/30 text-sm">No transactions yet</div>
+          </div>
+          {loading ? (
+            <Skeleton className="h-56 w-full rounded-xl" />
           ) : (
-            <div className="space-y-2">
-              {(data.recentTransactions as RecentTransaction[]).map((tx) => {
-                const bg = 
-                  tx.type === 'transfer' ? 'rgba(56, 189, 248, 0.2)' : 
-                  tx.type === 'income' ? 'rgba(16, 185, 129, 0.2)' : 
-                  tx.type === 'refund' ? 'rgba(245, 158, 11, 0.2)' : 
-                  (tx.categoryId?.color ?? '#ffffff') + '30';
+            <ResponsiveContainer width="100%" height={240}>
+              <AreaChart data={data.monthlyTrend}>
+                <defs>
+                  <linearGradient id="incomeGradLight" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#00b386" stopOpacity={0.18} />
+                    <stop offset="100%" stopColor="#00b386" stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id="expenseGradLight" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#df473c" stopOpacity={0.1} />
+                    <stop offset="100%" stopColor="#df473c" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="#eef0f4" />
+                <XAxis
+                  dataKey="month"
+                  axisLine={false}
+                  tickLine={false}
+                  fontSize={11}
+                  tick={{ fill: '#8b92a0' }}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  fontSize={11}
+                  tick={{ fill: '#8b92a0' }}
+                  tickFormatter={(v: number) => `₹${(v / 1000).toFixed(0)}k`}
+                  width={46}
+                />
+                <Tooltip content={<CUSTOM_TOOLTIP />} />
+                <Area
+                  type="monotone"
+                  dataKey="income"
+                  name="Income"
+                  stroke="#00b386"
+                  strokeWidth={2}
+                  fill="url(#incomeGradLight)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="expense"
+                  name="Expense"
+                  stroke="#df473c"
+                  strokeWidth={2}
+                  fill="url(#expenseGradLight)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </section>
 
-                const color = 
-                  tx.type === 'transfer' ? '#38bdf8' : 
-                  tx.type === 'income' ? '#10b981' : 
-                  tx.type === 'refund' ? '#f59f0b' : 
-                  tx.categoryId?.color ?? '#fff';
+      {/* Balanced 2-Column Bottom Row: Accounts & Top 5 Spending */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        {/* Accounts */}
+        <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-[#181a20]">Accounts</h2>
+            <Link
+              href="/accounts"
+              className="text-xs font-medium text-[#009e76] hover:underline"
+            >
+              Manage
+            </Link>
+          </div>
 
-                const icon = 
-                  tx.type === 'transfer' ? '⇄' : 
-                  tx.type === 'income' ? '📥' : 
-                  tx.type === 'refund' ? '↩' : 
-                  (tx.merchantName?.[0]?.toUpperCase() ?? tx.categoryId?.icon?.[0] ?? '?');
+          {data.accounts.length === 0 ? (
+            <p className="text-[#8b92a0] text-xs text-center py-6">No accounts yet</p>
+          ) : (
+            <>
+              {positiveAccountsSum > 0 && (
+                <div className="h-2 w-full rounded-full overflow-hidden flex gap-0.5 bg-[#f3f4f6] mb-5">
+                  {(data.accounts as unknown as AccountSummary[])
+                    .filter((a) => a.balance > 0)
+                    .map((acc) => (
+                      <div
+                        key={acc._id}
+                        style={{
+                          width: `${(acc.balance / positiveAccountsSum) * 100}%`,
+                          background: acc.color,
+                        }}
+                      />
+                    ))}
+                </div>
+              )}
 
-                const name = 
-                  tx.type === 'transfer'
-                    ? `→ ${tx.toAccountId?.name || 'Account'}`
-                    : tx.type === 'income'
-                    ? (tx.notes || 'Income')
-                    : (tx.merchantName || tx.categoryId?.name || tx.type);
+              <div className="space-y-3.5">
+                {(data.accounts as unknown as AccountSummary[]).map((acc) => {
+                  const share =
+                    positiveAccountsSum > 0 && acc.balance > 0
+                      ? Math.round((acc.balance / positiveAccountsSum) * 100)
+                      : 0;
+                  return (
+                    <div key={acc._id} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-8 h-8 rounded-full flex items-center justify-center bg-[#f7f8fa] border border-[#e5e7eb] shrink-0"
+                          style={{ color: acc.color }}
+                        >
+                          <AccountTypeIcon type={acc.type} size={14} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-[#181a20] truncate">
+                            {acc.name}
+                          </p>
+                          <p className="text-[11px] text-[#8b92a0] tabular-nums">
+                            {share}% share
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          'text-xs font-semibold tabular-nums shrink-0',
+                          acc.balance < 0 ? 'text-[#df473c]' : 'text-[#181a20]',
+                        )}
+                      >
+                        {formatCurrency(acc.balance)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
 
-                const isPositive = tx.type === 'income' || tx.type === 'refund';
-                const amountColor = isPositive ? 'text-emerald-400' : tx.type === 'transfer' ? 'text-sky-400' : 'text-rose-400';
+        {/* Top 5 Spending */}
+        <section className="rounded-2xl border border-[#e5e7eb] bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-[#181a20]">Top 5 Spending</h2>
+            <Link
+              href="/analytics"
+              className="text-xs font-medium text-[#009e76] hover:underline"
+            >
+              Analytics
+            </Link>
+          </div>
 
+          {loading ? (
+            <div className="space-y-3.5">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 w-full" />
+              ))}
+            </div>
+          ) : topFiveCategories.length === 0 ? (
+            <p className="text-[#8b92a0] text-xs text-center py-8">
+              No spending data this month
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {topFiveCategories.map((cat) => {
+                const pct =
+                  totalCategorySpend > 0 ? (cat.amount / totalCategorySpend) * 100 : 0;
                 return (
-                  <div key={tx._id} className="flex items-center gap-3 p-3 rounded-xl hover:bg-white/5 transition-colors">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center text-sm font-bold shrink-0"
-                      style={{ background: bg, color: color }}
-                    >
-                      {icon}
+                  <div key={cat.name}>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                      <span className="text-[#374151] font-medium truncate">
+                        {cat.name}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0 ml-2">
+                        <span className="text-[#8b92a0] text-[11px] tabular-nums">
+                          {pct.toFixed(0)}%
+                        </span>
+                        <span className="text-[#181a20] font-semibold tabular-nums">
+                          {formatCurrency(cat.amount)}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-white/90 text-sm font-medium truncate">
-                        {name}
-                      </p>
-                      <p className="text-white/40 text-xs">{formatDate(tx.date)} • {tx.accountId?.name}</p>
+                    <div className="h-1.5 bg-[#f3f4f6] rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{ width: `${pct}%`, background: cat.color }}
+                      />
                     </div>
-                    <span className={cn('text-sm font-bold', amountColor)}>
-                      {isPositive ? '+' : '-'}{formatCurrency(tx.amount)}
-                    </span>
                   </div>
                 );
               })}
             </div>
           )}
-        </div>
-
-        {/* Accounts & Top Merchants */}
-        <div className="space-y-4">
-          {/* Accounts */}
-          <div className="rounded-2xl border border-white/10 bg-(--card-bg) p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-white font-semibold">Accounts</h3>
-              <a href="/accounts" className="text-violet-400 text-xs hover:text-violet-300">Manage →</a>
-            </div>
-            {data.accounts.length === 0 ? (
-              <p className="text-white/30 text-sm text-center py-4">No accounts yet</p>
-            ) : (
-              <div className="space-y-2">
-                {(data.accounts as unknown as AccountSummary[]).slice(0, 4).map((acc) => (
-                  <div key={acc._id} className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span>{ACCOUNT_TYPE_ICONS[acc.type] || '💰'}</span>
-                      <span className="text-white/70 text-sm truncate max-w-25">{acc.name}</span>
-                    </div>
-                    <span className={cn('text-sm font-semibold', acc.balance < 0 ? 'text-rose-400' : 'text-white/90')}>
-                      {formatCurrency(acc.balance)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Top Merchants */}
-          <div className="rounded-2xl border border-white/10 bg-(--card-bg) p-5">
-            <h3 className="text-white font-semibold mb-3">Top Merchants</h3>
-            {data.merchantBreakdown.length === 0 ? (
-              <p className="text-white/30 text-sm text-center py-4">No data yet</p>
-            ) : (
-              <div className="space-y-2">
-                {(data.merchantBreakdown as MerchantSummary[]).map((m, i) => (
-                  <div key={m.name} className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 text-xs rounded-full bg-white/10 flex items-center justify-center text-white/50">
-                        {i + 1}
-                      </span>
-                      <span className="text-white/70 text-sm">{m.name}</span>
-                    </div>
-                    <span className="text-rose-400 text-sm font-semibold">{formatCurrency(m.amount)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        </section>
       </div>
     </div>
   );

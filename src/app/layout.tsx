@@ -12,7 +12,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "Fintrack – Personal Finance Manager",
   description: "Track income, expenses, transfers, and budgets in one beautiful app.",
-  manifest: "/manifest.json",
+  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0d0d1a",
+  themeColor: "#f7f8fa",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,

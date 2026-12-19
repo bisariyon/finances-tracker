@@ -45,3 +45,21 @@ export function endOfMonth(year: number, month: number): Date {
 export function serializeDocument<T>(doc: T): T {
   return JSON.parse(JSON.stringify(doc));
 }
+
+export function evaluateAmountExpression(raw: string): number | null {
+  const cleaned = raw.replace(/\s+/g, '');
+  if (!cleaned) return null;
+  if (!/^[+-]?(\d+(\.\d+)?|\.\d+)([+-](\d+(\.\d+)?|\.\d+))*$/.test(cleaned)) {
+    return null;
+  }
+  const tokens = cleaned.match(/[+-]?(\d+(\.\d+)?|\.\d+)/g);
+  if (!tokens) return null;
+  let sum = 0;
+  for (const token of tokens) {
+    const val = Number(token);
+    if (!Number.isFinite(val)) return null;
+    sum += val;
+  }
+  const rounded = Math.round((sum + Number.EPSILON) * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}

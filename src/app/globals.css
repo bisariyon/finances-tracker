@@ -1,11 +1,48 @@
 @import "tailwindcss";
 
 :root {
-  --bg-base: #0d0d1a;
-  --sidebar-bg: #100f1f;
-  --card-bg: #141427;
-  --card-border: rgba(255,255,255,0.08);
-  --foreground: #f0f0ff;
+  --bg-base: #f7f8fa;
+  --sidebar-bg: #ffffff;
+  --card-bg: #ffffff;
+  --surface-elevated: #f3f4f6;
+  --card-border: #e5e7eb;
+  --foreground: #181a20;
+  --accent: #00b386;
+  --accent-hover: #009e76;
+  --danger: #df473c;
+  --info: #5367ff;
+
+  --background: #f7f8fa;
+  --popover: #ffffff;
+  --popover-foreground: #181a20;
+  --primary: #00b386;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f4f6;
+  --secondary-foreground: #181a20;
+  --muted: #eef0f4;
+  --muted-foreground: #6b7280;
+  --border: #e5e7eb;
+  --input: #d1d5db;
+  --ring: #00b386;
+  --destructive: #df473c;
+  --radius-md: 10px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
 }
 
 * {
@@ -16,37 +53,55 @@ html {
   background: var(--bg-base);
   color: var(--foreground);
   scroll-behavior: smooth;
+  color-scheme: light;
 }
 
 body {
   min-height: 100vh;
   background: var(--bg-base);
+  color: var(--foreground);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-/* scrollbar */
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+/* Crisp tabular alignment for financial figures */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
 
-/* input autofill dark fix */
+/* Subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}
+
+/* Input autofill light fix */
 input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus {
-  -webkit-box-shadow: 0 0 0px 1000px #141427 inset;
-  -webkit-text-fill-color: #f0f0ff;
+  -webkit-box-shadow: 0 0 0px 1000px #ffffff inset;
+  -webkit-text-fill-color: #181a20;
   transition: background-color 5000s ease-in-out 0s;
 }
 
 select option {
-  background: #141427;
-  color: #f0f0ff;
+  background: #ffffff;
+  color: #181a20;
 }
 
-/* remove recharts focus outlines */
-.recharts-wrapper, 
-.recharts-wrapper *, 
-svg, 
+/* Remove recharts focus outlines */
+.recharts-wrapper,
+.recharts-wrapper *,
+svg,
 svg * {
   outline: none !important;
   box-shadow: none !important;
