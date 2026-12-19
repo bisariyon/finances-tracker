@@ -277,6 +277,7 @@ export default function DashboardClient({
             <h2 className="text-sm font-semibold text-[#181a20]">Accounts</h2>
             <Link
               href="/accounts"
+              prefetch={true}
               className="text-xs font-medium text-[#009e76] hover:underline"
             >
               Manage
@@ -349,6 +350,7 @@ export default function DashboardClient({
             <h2 className="text-sm font-semibold text-[#181a20]">Top 5 Spending</h2>
             <Link
               href="/analytics"
+              prefetch={true}
               className="text-xs font-medium text-[#009e76] hover:underline"
             >
               Analytics

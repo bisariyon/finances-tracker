@@ -227,6 +227,7 @@ export default function AccountsClient({
         <div className="flex flex-wrap gap-2 w-full sm:w-auto">
           <Link
             href="/monthly-balances"
+            prefetch={true}
             className="inline-flex items-center gap-2 px-4 h-9 rounded-full text-xs font-medium bg-white border border-[#e5e7eb] text-[#374151] hover:bg-[#f3f4f6] transition-colors"
           >
             <CalendarRange size={14} className="text-[#009e76]" /> Statements

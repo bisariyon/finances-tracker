@@ -43,7 +43,7 @@ export default function Sidebar() {
       {/* Sticky Top Navigation Bar */}
       <header className="sticky top-0 z-40 h-16 bg-white/95 backdrop-blur-md border-b border-[#e5e7eb]">
         <div className="max-w-6xl mx-auto h-full px-4 md:px-8 flex items-center justify-between gap-6">
-          <Link href="/dashboard" className="shrink-0">
+          <Link href="/dashboard" prefetch={true} className="shrink-0">
             <BrandLogo />
           </Link>
 
@@ -54,6 +54,7 @@ export default function Sidebar() {
                 <Link
                   key={href}
                   href={href}
+                  prefetch={true}
                   className={cn(
                     'relative h-full px-3.5 inline-flex items-center text-[13px] font-medium transition-colors',
                     active ? 'text-[#00b386]' : 'text-[#5e6472] hover:text-[#181a20]',
@@ -71,6 +72,7 @@ export default function Sidebar() {
           <div className="flex items-center gap-2.5 shrink-0">
             <Link
               href="/categories"
+              prefetch={true}
               className={cn(
                 'lg:hidden inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium border transition-colors',
                 pathname.startsWith('/categories')
@@ -84,6 +86,7 @@ export default function Sidebar() {
 
             <Link
               href="/settings"
+              prefetch={true}
               aria-label="Settings"
               title="Settings"
               className={cn(
@@ -114,6 +117,7 @@ export default function Sidebar() {
             <Link
               key={href}
               href={href}
+              prefetch={true}
               className={cn(
                 'flex flex-col items-center justify-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-medium transition-colors min-w-14',
                 active ? 'text-[#00b386]' : 'text-[#6b7280] hover:text-[#181a20]',
