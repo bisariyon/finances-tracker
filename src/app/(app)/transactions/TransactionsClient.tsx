@@ -846,30 +846,30 @@ export default function TransactionsClient({
               </div>
             </div>
 
-            {/* Account & Category / Destination Account */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
-                  {(txType as string) === 'transfer' ? 'From Account' : 'Account'}
-                </label>
-                <FancySelect
-                  ariaLabel="Account"
-                  value={watchedAccountId ?? ''}
-                  onValueChange={(val) =>
-                    setValue('accountId', val, {
-                      shouldValidate: true,
-                      shouldDirty: true,
-                    })
-                  }
-                  placeholder="Select account"
-                  options={accounts.map((a) => ({ value: a._id, label: a.name }))}
-                />
-                {errors.accountId && (
-                  <p className="text-xs text-[#df473c] mt-1">{errors.accountId.message}</p>
-                )}
-              </div>
+            {/* Account / Transfer Destination */}
+            {(txType as string) === 'transfer' ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
+                    From Account
+                  </label>
+                  <FancySelect
+                    ariaLabel="Account"
+                    value={watchedAccountId ?? ''}
+                    onValueChange={(val) =>
+                      setValue('accountId', val, {
+                        shouldValidate: true,
+                        shouldDirty: true,
+                      })
+                    }
+                    placeholder="Select account"
+                    options={accounts.map((a) => ({ value: a._id, label: a.name }))}
+                  />
+                  {errors.accountId && (
+                    <p className="text-xs text-[#df473c] mt-1">{errors.accountId.message}</p>
+                  )}
+                </div>
 
-              {(txType as string) === 'transfer' ? (
                 <div>
                   <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
                     To Account
@@ -890,7 +890,86 @@ export default function TransactionsClient({
                     ]}
                   />
                 </div>
-              ) : (
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
+                    Account
+                  </label>
+                  <FancySelect
+                    ariaLabel="Account"
+                    value={watchedAccountId ?? ''}
+                    onValueChange={(val) =>
+                      setValue('accountId', val, {
+                        shouldValidate: true,
+                        shouldDirty: true,
+                      })
+                    }
+                    placeholder="Select account"
+                    options={accounts.map((a) => ({ value: a._id, label: a.name }))}
+                  />
+                  {errors.accountId && (
+                    <p className="text-xs text-[#df473c] mt-1">{errors.accountId.message}</p>
+                  )}
+                </div>
+
+                {/* Merchant Autocomplete (first) */}
+                {(txType as string) !== 'income' && (
+                  <div>
+                    <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
+                      Merchant / Payee (optional)
+                    </label>
+                    <div className="relative">
+                      <Input
+                        className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20]"
+                        placeholder="Search registered merchant..."
+                        autoComplete="off"
+                        {...merchantRegisterProps}
+                        onChange={(e) => {
+                          handleFormMerchantChange(e);
+                          handleMerchantInput(e.target.value);
+                        }}
+                        onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                      />
+                      {showSuggestions && merchantSuggestions.length > 0 && (
+                        <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-[#e5e7eb] rounded-xl shadow-lg z-50 overflow-hidden max-h-52 overflow-y-auto divide-y divide-[#f0f2f5]">
+                          {merchantSuggestions.map((m) => (
+                            <button
+                              type="button"
+                              key={m._id}
+                              onMouseDown={() => selectMerchant(m)}
+                              className="w-full px-3.5 py-2.5 text-left hover:bg-[#f7f8fa] transition-colors flex items-center justify-between gap-2"
+                            >
+                              <div>
+                                <p className="text-xs text-[#181a20] font-medium">
+                                  {m.canonicalName}
+                                </p>
+                                {m.aliases && m.aliases.length > 0 && (
+                                  <p className="text-[11px] text-[#8b92a0]">
+                                    {m.aliases.slice(0, 2).join(', ')}
+                                  </p>
+                                )}
+                              </div>
+                              {m.categoryId && typeof m.categoryId === 'object' && (
+                                <span className="text-[10px] text-[#008f6b] bg-[#00b386]/10 px-2 py-0.5 rounded-full">
+                                  {m.categoryId.name}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {watchedMerchantName && !watchedMerchantId && (
+                        <p className="text-xs text-[#df473c] mt-1">
+                          Select a merchant from suggestions (add new ones under Categories).
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Category (below Merchant) */}
                 <div>
                   <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
                     Category
@@ -924,62 +1003,7 @@ export default function TransactionsClient({
                     ]}
                   />
                 </div>
-              )}
-            </div>
-
-            {/* Merchant Autocomplete */}
-            {(txType as string) !== 'transfer' && (txType as string) !== 'income' && (
-              <div>
-                <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
-                  Merchant / Payee (optional)
-                </label>
-                <div className="relative">
-                  <Input
-                    className="h-10 bg-white border-[#d1d5db] rounded-xl text-[#181a20]"
-                    placeholder="Search registered merchant..."
-                    autoComplete="off"
-                    {...merchantRegisterProps}
-                    onChange={(e) => {
-                      handleFormMerchantChange(e);
-                      handleMerchantInput(e.target.value);
-                    }}
-                    onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                  />
-                  {showSuggestions && merchantSuggestions.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-[#e5e7eb] rounded-xl shadow-lg z-50 overflow-hidden max-h-52 overflow-y-auto divide-y divide-[#f0f2f5]">
-                      {merchantSuggestions.map((m) => (
-                        <button
-                          type="button"
-                          key={m._id}
-                          onMouseDown={() => selectMerchant(m)}
-                          className="w-full px-3.5 py-2.5 text-left hover:bg-[#f7f8fa] transition-colors flex items-center justify-between gap-2"
-                        >
-                          <div>
-                            <p className="text-xs text-[#181a20] font-medium">
-                              {m.canonicalName}
-                            </p>
-                            {m.aliases && m.aliases.length > 0 && (
-                              <p className="text-[11px] text-[#8b92a0]">
-                                {m.aliases.slice(0, 2).join(', ')}
-                              </p>
-                            )}
-                          </div>
-                          {m.categoryId && typeof m.categoryId === 'object' && (
-                            <span className="text-[10px] text-[#008f6b] bg-[#00b386]/10 px-2 py-0.5 rounded-full">
-                              {m.categoryId.name}
-                            </span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {watchedMerchantName && !watchedMerchantId && (
-                    <p className="text-xs text-[#df473c] mt-1">
-                      Select a merchant from suggestions (add new ones under Categories).
-                    </p>
-                  )}
-                </div>
-              </div>
+              </>
             )}
 
             {/* Notes */}

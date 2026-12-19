@@ -748,33 +748,7 @@ export default function SettingsClient({
                   />
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
-                      Category
-                    </label>
-                    <FancySelect
-                      ariaLabel="Batch category"
-                      value={categoryId}
-                      onValueChange={setCategoryId}
-                      placeholder="Select category"
-                      options={[
-                        { value: '', label: 'Select category' },
-                        ...categories
-                          .filter((c) =>
-                            type === 'income'
-                              ? c.type === 'income'
-                              : c.type === 'expense',
-                          )
-                          .map((c) => ({
-                            value: c._id,
-                            label: c.name,
-                            color: c.color,
-                          })),
-                      ]}
-                    />
-                  </div>
-
+                <div className="space-y-3">
                   {type !== 'income' && (
                     <div>
                       <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
@@ -813,6 +787,32 @@ export default function SettingsClient({
                       </div>
                     </div>
                   )}
+
+                  <div>
+                    <label className="text-xs font-medium text-[#5e6472] mb-1.5 block">
+                      Category
+                    </label>
+                    <FancySelect
+                      ariaLabel="Batch category"
+                      value={categoryId}
+                      onValueChange={setCategoryId}
+                      placeholder="Select category"
+                      options={[
+                        { value: '', label: 'Select category' },
+                        ...categories
+                          .filter((c) =>
+                            type === 'income'
+                              ? c.type === 'income'
+                              : c.type === 'expense',
+                          )
+                          .map((c) => ({
+                            value: c._id,
+                            label: c.name,
+                            color: c.color,
+                          })),
+                      ]}
+                    />
+                  </div>
                 </div>
               )}
 

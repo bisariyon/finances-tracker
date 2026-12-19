@@ -1,8 +1,12 @@
 import { auth } from "@clerk/nextjs/server";
-import { revalidatePath } from "next/cache";
 import ExcelJS from "exceljs";
 import mongoose from "mongoose";
 import connectToDatabase from "@/lib/mongoose";
+import {
+  ALL_APP_PATHS,
+  revalidateTagsFromRoute,
+  userCacheTags,
+} from "@/lib/cache";
 import { Transaction } from "@/models/Transaction";
 import { Account } from "@/models/Account";
 import { Category } from "@/models/Category";
@@ -486,14 +490,11 @@ export async function POST(request: Request) {
 
     await session.commitTransaction();
 
-    revalidatePath("/");
-    revalidatePath("/dashboard");
-    revalidatePath("/transactions");
-    revalidatePath("/accounts");
-    revalidatePath("/categories");
-    revalidatePath("/analytics");
-    revalidatePath("/monthly-balances");
-    revalidatePath("/settings");
+    const tags = userCacheTags(userId);
+    revalidateTagsFromRoute(
+      [tags.accounts, tags.categories, tags.merchants, tags.transactions],
+      ALL_APP_PATHS,
+    );
 
     return Response.json({
       success: true,

@@ -6,7 +6,13 @@ import { Account } from "@/models/Account";
 import { Category } from "@/models/Category";
 import { DEFAULT_CATEGORIES } from "@/lib/constants";
 import { serializeDocument, formatCurrency } from "@/lib/utils";
-import { revalidatePath } from "next/cache";
+import { unstable_cache } from "next/cache";
+import {
+  ALL_APP_PATHS,
+  CACHE_REVALIDATE_SECONDS,
+  invalidateTagsAndPaths,
+  userCacheTags,
+} from "@/lib/cache";
 import { Transaction } from "@/models/Transaction";
 import mongoose from "mongoose";
 
@@ -43,9 +49,18 @@ async function seedDefaultCategories(userId: string) {
 export async function getAccounts() {
   const { userId } = await auth();
   if (!userId) throw new Error("Unauthorized");
-  await connectToDatabase();
-  const accounts = await Account.find({ userId }).sort({ isDefault: -1, createdAt: 1 }).lean();
-  return serializeDocument(accounts) as any;
+  const tags = userCacheTags(userId);
+  return unstable_cache(
+    async () => {
+      await connectToDatabase();
+      const accounts = await Account.find({ userId })
+        .sort({ isDefault: -1, createdAt: 1 })
+        .lean();
+      return serializeDocument(accounts) as any;
+    },
+    ["accounts", userId],
+    { tags: [tags.accounts], revalidate: CACHE_REVALIDATE_SECONDS },
+  )();
 }
 
 export async function createAccount(data: {
@@ -58,9 +73,11 @@ export async function createAccount(data: {
   if (!userId) throw new Error("Unauthorized");
   await connectToDatabase();
   const account = await Account.create({ ...data, userId });
-  revalidatePath("/");
-  revalidatePath("/accounts");
-  revalidatePath("/monthly-balances");
+  const tags = userCacheTags(userId);
+  invalidateTagsAndPaths(
+    [tags.accounts],
+    ["/", "/dashboard", "/transactions", "/accounts", "/analytics", "/monthly-balances", "/settings"],
+  );
   return serializeDocument(account.toObject());
 }
 
@@ -112,14 +129,14 @@ export async function updateAccount(
 
     await session.commitTransaction();
 
-    revalidatePath("/");
-    revalidatePath("/accounts");
-    revalidatePath("/transactions");
-    revalidatePath("/monthly-balances");
+    const tags = userCacheTags(userId);
+    invalidateTagsAndPaths([tags.accounts, tags.transactions], ALL_APP_PATHS);
 
     return serializeDocument(updated);
   } catch (error) {
-    await session.abortTransaction();
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
     throw error;
   } finally {
     session.endSession();
@@ -139,8 +156,11 @@ export async function setDefaultAccount(id: string) {
     { new: true, strict: false } as object
   );
   if (!updated) throw new Error('Account not found');
-  revalidatePath("/accounts");
-  revalidatePath("/monthly-balances");
+  const tags = userCacheTags(userId);
+  invalidateTagsAndPaths(
+    [tags.accounts],
+    ["/", "/dashboard", "/transactions", "/accounts", "/monthly-balances", "/settings"],
+  );
   return { success: true };
 }
 
@@ -149,19 +169,25 @@ export async function deleteAccount(id: string) {
   if (!userId) throw new Error("Unauthorized");
   await connectToDatabase();
   await Account.findOneAndDelete({ _id: id, userId });
-  revalidatePath("/");
-  revalidatePath("/accounts");
-  revalidatePath("/monthly-balances");
+  const tags = userCacheTags(userId);
+  invalidateTagsAndPaths([tags.accounts, tags.transactions], ALL_APP_PATHS);
   return { success: true };
 }
 
 export async function getCategories() {
   const { userId } = await auth();
   if (!userId) throw new Error("Unauthorized");
-  await connectToDatabase();
-  await seedDefaultCategories(userId);
-  const categories = await Category.find({ userId }).sort({ name: 1 }).lean();
-  return serializeDocument(categories);
+  const tags = userCacheTags(userId);
+  return unstable_cache(
+    async () => {
+      await connectToDatabase();
+      await seedDefaultCategories(userId);
+      const categories = await Category.find({ userId }).sort({ name: 1 }).lean();
+      return serializeDocument(categories);
+    },
+    ["categories", userId],
+    { tags: [tags.categories], revalidate: CACHE_REVALIDATE_SECONDS },
+  )();
 }
 
 export async function createCategory(data: {
@@ -174,7 +200,11 @@ export async function createCategory(data: {
   if (!userId) throw new Error("Unauthorized");
   await connectToDatabase();
   const category = await Category.create({ ...data, userId });
-  revalidatePath("/categories");
+  const tags = userCacheTags(userId);
+  invalidateTagsAndPaths(
+    [tags.categories],
+    ["/", "/categories", "/transactions", "/analytics", "/settings"],
+  );
   return serializeDocument(category.toObject());
 }
 
@@ -188,7 +218,11 @@ export async function updateCategory(
   const category = await Category.findOneAndUpdate({ _id: id, userId }, data, {
     new: true,
   }).lean();
-  revalidatePath("/categories");
+  const tags = userCacheTags(userId);
+  invalidateTagsAndPaths(
+    [tags.categories, tags.merchants, tags.transactions],
+    ["/", "/dashboard", "/categories", "/transactions", "/analytics", "/settings"],
+  );
   return serializeDocument(category);
 }
 
@@ -197,6 +231,10 @@ export async function deleteCategory(id: string) {
   if (!userId) throw new Error("Unauthorized");
   await connectToDatabase();
   await Category.findOneAndDelete({ _id: id, userId });
-  revalidatePath("/categories");
+  const tags = userCacheTags(userId);
+  invalidateTagsAndPaths(
+    [tags.categories, tags.merchants, tags.transactions],
+    ["/", "/dashboard", "/categories", "/transactions", "/analytics", "/settings"],
+  );
   return { success: true };
 }
