@@ -41,7 +41,7 @@ import { FancySelect } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { hasActiveDialog, useBackClose } from '@/hooks/useBackClose';
+import { useBackClose, useLedgerBackGuard } from '@/hooks/useBackClose';
 import {
   addOptimisticTransaction,
   markTransactionsMutated,
@@ -173,23 +173,8 @@ export default function TransactionsClient() {
 
   // Android / Browser Back-button guard:
   // 1) Closing any open sheet/dialog pops only that dialog.
-  // 2) Pressing Back on /transactions with no dialog open does nothing (does not leave /transactions).
-  useEffect(() => {
-    if (!window.history.state?.__fintrackLedgerGuard) {
-      window.history.pushState(
-        { ...window.history.state, __fintrackLedgerGuard: true },
-        '',
-      );
-    }
-    const handleLedgerBack = (e: PopStateEvent) => {
-      if (hasActiveDialog()) return;
-      if (!e.state?.__fintrackLedgerGuard) {
-        window.history.pushState({ ...e.state, __fintrackLedgerGuard: true }, '');
-      }
-    };
-    window.addEventListener('popstate', handleLedgerBack);
-    return () => window.removeEventListener('popstate', handleLedgerBack);
-  }, []);
+  // 2) Pressing Back any number of times on /transactions with no dialog open does nothing.
+  useLedgerBackGuard('/transactions');
 
   useBackClose(!!selectedTxDetails, () => setSelectedTxDetails(null));
   useBackClose(open, () => setOpen(false));
